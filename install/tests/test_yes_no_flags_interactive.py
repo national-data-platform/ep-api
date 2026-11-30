@@ -128,9 +128,12 @@ def test_enter_keeps_the_bundled_s3_given_on_the_command_line(checkout):
 def test_enter_keeps_an_existing_s3_given_on_the_command_line(checkout):
     code, output, lines = _run_pressing_enter(
         checkout,
-        "--s3-endpoint", "s3.example:9000",
-        "--s3-access-key", "the-access-key",
-        "--s3-secret-key", "the-secret-key",
+        "--s3-endpoint",
+        "s3.example:9000",
+        "--s3-access-key",
+        "the-access-key",
+        "--s3-secret-key",
+        "the-secret-key",
         "--s3-secure",
     )
 
@@ -150,7 +153,8 @@ def _token_hint(*args):
     start = source.index("default_idp_url() {")
     end = source.index("# Only the host: the AAI API")
     constants = "\n".join(
-        line for line in source.splitlines()
+        line
+        for line in source.splitlines()
         if line.startswith(("FEDERATION_URL_", "IDP_URL_", "PLATFORM_URL_"))
     )
     federation_env, federation_url = args
