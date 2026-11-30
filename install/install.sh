@@ -150,6 +150,11 @@ FEDERATION_URL_TEST="https://test.federation.ndp.utah.edu"
 # The identity providers matching each Federation (issue #365).
 IDP_URL_DEFAULT="https://idp.nationaldataplatform.org"
 IDP_URL_TEST="https://idp-test.nationaldataplatform.org"
+# The platform whose user panel gives the access token each Federation
+# accepts: the test Federation only takes tokens from the test identity
+# provider, which the test platform signs in with (issue #443).
+PLATFORM_URL_DEFAULT="https://nationaldataplatform.org/"
+PLATFORM_URL_TEST="https://ndp-test.sdsc.edu/"
 
 CKAN_REPO_DEFAULT="https://github.com/sci-ndp/pop-ckan-docker.git"
 
@@ -898,6 +903,14 @@ default_idp_url() {
   fi
 }
 
+default_platform_url() {
+  if [[ "$(default_idp_url)" == "$IDP_URL_TEST" ]]; then
+    echo "$PLATFORM_URL_TEST"
+  else
+    echo "$PLATFORM_URL_DEFAULT"
+  fi
+}
+
 # Only the host: the AAI API (/api) and the realm (/realms/...) are paths on
 # it, and a remembered or Federation value may be an old /temp/information URL.
 idp_host() { printf '%s' "$1" | sed -E 's#^([A-Za-z]+://[^/]+).*#\1#'; }
@@ -1238,7 +1251,7 @@ register_with_federation() {
 
   section "Access token" \
     "Your personal NDP access token. Get it from the user section of" \
-    "https://nationaldataplatform.org/ (sign in, then open your user panel)." \
+    "$(default_platform_url) (sign in, then open your user panel)." \
     "It authorizes the registration and identifies you as the Endpoint's" \
     "administrator. It is sent only to the Federation, never stored."
   get_ndp_token
@@ -1433,7 +1446,7 @@ PY
       401)
         fail "The Federation did not accept your access token.
        It may have expired — get a fresh one from your user section at
-       https://nationaldataplatform.org/ and run the installer again."
+       $(default_platform_url) and run the installer again."
         ;;
       422)
         fail "The Federation rejected some of the values:
@@ -1717,9 +1730,13 @@ if interactive; then
     "Install MinIO alongside the Endpoint, or point at an S3-compatible" \
     "service you already run (including Amazon S3). Leave it off and the S3" \
     "tools are simply absent."
-  ask_yes_no want_s3 "Enable S3 object storage?" "no"
+  # What the command line or the remembered settings said is offered as the
+  # default, so Enter keeps it (issue #443).
+  ask_yes_no want_s3 "Enable S3 object storage?" "$want_s3"
   if [[ "$want_s3" == "yes" ]]; then
-    choose s3_choice "Which S3 should this Endpoint use?" 1 \
+    s3_default_choice=1
+    [[ -n "$s3_endpoint" ]] && s3_default_choice=2
+    choose s3_choice "Which S3 should this Endpoint use?" "$s3_default_choice" \
       "MinIO, installed alongside the Endpoint" \
       "An S3-compatible service I already have"
     # The bundled MinIO drops an endpoint remembered from a run that used an
@@ -1731,11 +1748,14 @@ if interactive; then
         "Connect to an S3-compatible service you already run. Give the" \
         "endpoint, credentials and region, reachable from the Endpoint" \
         "container."
-      ask s3_endpoint "S3 endpoint (host:port, or s3.amazonaws.com)" ""
-      ask s3_access_key "S3 access key" ""
-      ask_secret s3_secret_key "S3 secret key (not shown)"
-      ask s3_region "S3 region" "us-east-1"
-      ask_yes_no s3_secure "Use https to reach it?" "no"
+      ask s3_endpoint "S3 endpoint (host:port, or s3.amazonaws.com)" "$s3_endpoint"
+      ask s3_access_key "S3 access key" "$s3_access_key"
+      # A key given with --s3-secret-key is kept; asking would replace it
+      # with whatever is typed, or nothing.
+      [[ -n "$s3_secret_key" ]] || ask_secret s3_secret_key "S3 secret key (not shown)"
+      ask s3_region "S3 region" "$s3_region"
+      ask_yes_no s3_secure "Use https to reach it?" \
+        "$( [[ "$s3_secure" == "True" ]] && echo yes || echo no )"
       s3_secure="$( [[ "$s3_secure" == "yes" ]] && echo True || echo False )"
       [[ -n "$s3_endpoint" ]] || { warn "No endpoint given; S3 left off."; want_s3="no"; }
     fi
@@ -1813,7 +1833,7 @@ if interactive; then
     "" \
     "The requests are stored in MongoDB, whatever the catalog is. One is" \
     "installed for it unless the catalog already provides one."
-  ask_yes_no want_access_requests "Enable access requests?" "no"
+  ask_yes_no want_access_requests "Enable access requests?" "$want_access_requests"
 
   # Last, so it stores what was actually answered rather than what was
   # offered. A failure here warns and nothing else: the Endpoint installs
