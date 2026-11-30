@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-11-30
+
+### Fixed
+- **Interactive installs keep the yes/no options given on the command line** (#443). "Enable access requests?" always offered no, so `install.sh --access-requests` answered with Enter installed the Endpoint without access requests and without the MongoDB they need. The S3 questions did the same with `--s3`, `--s3-endpoint`, `--s3-access-key`, `--s3-secret-key` and `--s3-secure`. Each question now offers what its option, or the remembered settings, said.
+- **With the test Federation, the installer says where to get a test token** (#443). The access-token hint and the error for a rejected token named `https://nationaldataplatform.org/`, whose tokens the test Federation does not accept. With `--env test` (or the test Federation's URL) they name `https://ndp-test.sdsc.edu/`, which signs in with `idp-test.nationaldataplatform.org`.
+
 ## [1.1.0] - 2026-11-20
 
 ### Added
