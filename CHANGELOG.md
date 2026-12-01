@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-01
+
+### Changed
+- **CKAN is created with the admin username and password registered in the Federation** (#449). Registering from the installer with a CKAN it installs asks for them, with a prominent warning, and sends them to the Federation, which keeps them so they can be recovered later; a blank password is generated, and that one is sent. With `--config-id`, CKAN is created with the configuration's `ckan_name` and `ckan_password` unless `--ckan-sysadmin` or `--ckan-password` are given; a password shorter than CKAN's 8 characters is not used. **The password is stored in the Federation: never use one used anywhere else.**
+
 ## [1.1.2] - 2026-12-01
 
 ### Fixed

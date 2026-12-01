@@ -181,6 +181,7 @@ ckan_dir=""
 ckan_repo="$CKAN_REPO_DEFAULT"
 ckan_sysadmin=""
 ckan_password=""
+ckan_admin_chosen=""
 ckan_site_url=""
 ckan_ssl_port="8443"
 ckan_http_port="81"
@@ -417,8 +418,12 @@ have:
   --ckan-api-key <key>    API key for that CKAN (required with --ckan-url)
   --ckan-dir <path>       Where to install CKAN. Default: <repo>/../ndp-ckan
   --ckan-repo <url>       Default: $CKAN_REPO_DEFAULT
-  --ckan-sysadmin <name>  Sysadmin account to create. Default: ckan_admin
-  --ckan-password <pass>  Its password. Default: a generated one
+  --ckan-sysadmin <name>  Sysadmin account to create. Default: the one in the
+                          Federation configuration, else ckan_admin
+  --ckan-password <pass>  Its password. Default: the one in the Federation
+                          configuration, else a generated one. IMPORTANT: the
+                          password is stored in the Federation so it can be
+                          recovered later; never use one you use elsewhere.
   --ckan-site-url <url>   How the Endpoint reaches CKAN. Default: https://<host-ip>:<ssl-port>
   --ckan-ssl-port <port>  CKAN's https port on the host. Default: 8443
   --ckan-http-port <port> CKAN's http port on the host. Default: 81
@@ -474,8 +479,8 @@ while [[ $# -gt 0 ]]; do
     --ckan-api-key)    ckan_api_key="${2:-}"; shift 2 ;;
     --ckan-dir)        ckan_dir="${2:-}"; shift 2 ;;
     --ckan-repo)       ckan_repo="${2:-}"; shift 2 ;;
-    --ckan-sysadmin)   ckan_sysadmin="${2:-}"; shift 2 ;;
-    --ckan-password)   ckan_password="${2:-}"; shift 2 ;;
+    --ckan-sysadmin)   ckan_sysadmin="${2:-}"; cli_given+="ckan_sysadmin "; shift 2 ;;
+    --ckan-password)   ckan_password="${2:-}"; cli_given+="ckan_password "; shift 2 ;;
     --ckan-site-url)   ckan_site_url="${2:-}"; shift 2 ;;
     --ckan-ssl-port)   ckan_ssl_port="${2:-}"; ckan_ports_given="true"; shift 2 ;;
     --ckan-http-port)  ckan_http_port="${2:-}"; ckan_ports_given="true"; shift 2 ;;
@@ -924,6 +929,30 @@ ask() {
   printf -v "$__var" '%s' "${__reply:-$__default}"
 }
 
+# Shown wherever the CKAN admin password is asked for (issue #449).
+ckan_password_warning() {
+  echo
+  echo "${YELLOW}  ################################################################${NC}"
+  echo "${YELLOW}  #  IMPORTANT: this CKAN password is STORED IN THE NDP FEDERATION #${NC}"
+  echo "${YELLOW}  #  so it can be recovered later. Do NOT use a password you use   #${NC}"
+  echo "${YELLOW}  #  for anything else. Leave it blank to have one generated.      #${NC}"
+  echo "${YELLOW}  ################################################################${NC}"
+  echo
+}
+
+# The CKAN admin password, asked hidden until it is blank (generated) or has
+# the 8 characters CKAN requires.
+ask_ckan_password() {
+  ckan_password_warning
+  while true; do
+    ask_secret ckan_password "CKAN admin password (not shown; blank to generate one)"
+    [[ -z "$ckan_password" || ${#ckan_password} -ge 8 ]] && break
+    warn "CKAN needs at least 8 characters."
+  done
+  [[ -n "$ckan_password" ]] \
+    || ckan_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')"
+}
+
 ask_secret() {
   local __var="$1" __question="$2" __reply=""
   if interactive; then
@@ -1290,15 +1319,23 @@ PY
   ask poc "Contact email" ""
   [[ -n "$poc" ]] || fail "A contact email is required to register."
 
-  # The Federation requires ckan_name/ckan_password fields but only stores
-  # them — it never authenticates or provisions with them (the staging-catalog
-  # token is fetched with the user's own bearer token), and this installer
-  # never reads them back from a fetched config. So they are sent empty rather
-  # than prompted for: an Endpoint on MongoDB has no catalog admin, and one on
-  # CKAN gets its sysadmin from the CKAN install step. Sending them empty also
-  # keeps a real password out of the Federation's unauthenticated /ep/{id}.
+  # The admin of a CKAN this run installs is chosen here and stored in the
+  # Federation with the configuration, so it can be recovered later (issue
+  # #449). Without one (no catalog, MongoDB, an existing CKAN) they are sent
+  # empty.
   ckan_user=""
   ckan_pass=""
+  if [[ "$backend" == "ckan" && -z "$ckan_url" ]]; then
+    section "CKAN admin" \
+      "The administrator account of the CKAN this run installs, to sign in to" \
+      "CKAN's own web pages. It is stored in the Federation with this" \
+      "Endpoint's configuration."
+    ask ckan_sysadmin "CKAN admin username" "${ckan_sysadmin:-ckan_admin}"
+    [[ "$cli_given" == *" ckan_password "* && -n "$ckan_password" ]] || ask_ckan_password
+    ckan_user="$ckan_sysadmin"
+    ckan_pass="$ckan_password"
+    ckan_admin_chosen="true"
+  fi
 
   section "Listed on the platform" \
     "Whether this Endpoint reports its status to the NDP, so it shows up as" \
@@ -1810,7 +1847,12 @@ if interactive; then
     ask ckan_http_port "CKAN http port"        "$ckan_http_port"
     ask ckan_app_port  "CKAN application port" "$ckan_app_port"
     ckan_ports_given="true"
-    ask ckan_sysadmin  "CKAN sysadmin to create" "ckan_admin"
+    # Asked here only for a standalone Endpoint: when registering it was
+    # asked with the registration, and with --config-id it comes from the
+    # configuration (issue #449).
+    if [[ -z "$config_id" && "$ckan_admin_chosen" != "true" ]]; then
+      ask ckan_sysadmin "CKAN sysadmin to create" "${ckan_sysadmin:-ckan_admin}"
+    fi
   fi
 
   # Offered: what the command line or the remembered settings said, else the
@@ -1974,10 +2016,23 @@ emit("fed_affinities_url", cfg.get("affinities_url") or "")
 emit("fed_affinities_uid", cfg.get("affinities_uid") or "")
 # The AAI of the Federation's deployment (sci-ndp/ndp-federation#134).
 emit("fed_auth_api_url", cfg.get("auth_api_url") or "")
+# The CKAN admin chosen when registering (issue #449).
+emit("fed_ckan_name", cfg.get("ckan_name") or "")
+emit("fed_ckan_password", cfg.get("ckan_password") or "")
 PY
 )"
 
   ok "Registration for '${fed_ep_name:-unnamed}' (${fed_org:-no organization})"
+
+  # The CKAN admin registered with the configuration creates the CKAN this
+  # run installs, unless --ckan-sysadmin/--ckan-password say otherwise
+  # (issue #449).
+  if [[ -n "$fed_ckan_name" && "$cli_given" != *" ckan_sysadmin "* ]]; then
+    ckan_sysadmin="$fed_ckan_name"
+  fi
+  if [[ ${#fed_ckan_password} -ge 8 && "$cli_given" != *" ckan_password "* ]]; then
+    ckan_password="$fed_ckan_password"
+  fi
 
   [[ -n "$fed_org" ]]      && put ORGANIZATION "$fed_org"
   [[ -n "$fed_ep_name" ]]  && put EP_NAME "$fed_ep_name"
