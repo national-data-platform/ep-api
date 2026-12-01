@@ -146,8 +146,10 @@ question is preceded by a short explanation, omitted here):
   `--ndp-token-file <path>`.
 - Catalog choices 3 and 5 ask for the existing MongoDB connection string, or
   the CKAN URL, API key and the username the key belongs to. Choice 4 asks,
-  after the port, for CKAN's https, http and application ports and the
-  sysadmin to create.
+  after the port, for CKAN's https, http and application ports. Its admin
+  username and password are asked when registering (and sent to the
+  Federation); with `--config-id` they come from the configuration, and a
+  standalone Endpoint is asked only for the username.
 - Answering yes to S3 asks whether to install MinIO or use an S3-compatible
   service you already run (endpoint, keys, region, https).
 - The suggested Endpoint port is the first free one from 8002 (or from
@@ -365,7 +367,15 @@ must be reachable from inside the Endpoint container — a MongoDB on the host i
 ```
 
 installs CKAN, waits for it to come up, creates a sysadmin and mints an API
-token for the Endpoint to use. CKAN is a separate project with its own compose
+token for the Endpoint to use. The sysadmin is the CKAN admin of the
+Federation configuration (`ckan_name`, `ckan_password`), when it has one.
+
+> [!IMPORTANT]
+> **The CKAN admin password is stored in the NDP Federation**, with the
+> Endpoint's configuration, so it can be recovered later. **Do not use a
+> password you use for anything else.** Leave it blank and the installer
+> generates one.
+ CKAN is a separate project with its own compose
 stack, so it is cloned **next to** this repository (`../ndp-ckan` by default),
 not into it.
 
@@ -374,8 +384,8 @@ not into it.
 | `--ckan-url`, `--ckan-api-key` | use a CKAN that already exists instead of installing one |
 | `--ckan-dir <path>` | where to install it, default `../ndp-ckan` |
 | `--ckan-repo <url>` | default `https://github.com/sci-ndp/pop-ckan-docker.git` |
-| `--ckan-sysadmin <name>` | account to create, default `ckan_admin` |
-| `--ckan-password <pass>` | its password, default generated |
+| `--ckan-sysadmin <name>` | account to create; default the configuration's, else `ckan_admin` |
+| `--ckan-password <pass>` | its password; default the configuration's (when it has the 8 characters CKAN needs), else generated |
 | `--ckan-site-url <url>` | how the Endpoint reaches CKAN, default `https://<host-ip>:<ckan-ssl-port>` |
 | `--ckan-ssl-port <port>` | CKAN's https port on the host, default `8443` |
 | `--ckan-http-port <port>` | CKAN's http port on the host, default `81` |

@@ -46,12 +46,14 @@ choices are:
 4. **Register with the Federation** (only without a configuration id) —
    answer yes and give your token; this is what lists the Endpoint on the
    platform and creates its Keycloak client and group, whose permission gates decide who may read, write and administer it. Registering asks for the organization, Endpoint name,
-   a contact email, whether to list the Endpoint on the platform, and the
+   a contact email, with a CKAN installed by the script its admin username
+   and password, whether to list the Endpoint on the platform, and the
    optional features below. Answer no for a standalone Endpoint: you are asked
    only for the organization and Endpoint name, it will not be listed, and it
    reports nothing back.
 5. **Endpoint port** — the first free port from 8002 is offered. With a CKAN
-   installed by the script, its three ports and sysadmin name follow.
+   installed by the script, its three ports follow (and, for a standalone
+   Endpoint, the sysadmin name).
 6. **Authentication service** — the AAI URL; the default is the National Data
    Platform's.
 7. **Access requests** — off by default. Answer yes to let people without
@@ -104,7 +106,18 @@ MongoDB on the host is `mongodb://host.docker.internal:27017`).
 ### 4. CKAN, installed by the script
 
 The fullest option. The installer clones CKAN, builds and starts it, creates a
-sysadmin and mints an API token for the Endpoint. This takes several minutes the
+sysadmin and mints an API token for the Endpoint. The sysadmin is the CKAN
+admin username and password given when registering, or those of the
+configuration with `--config-id`; with neither, `ckan_admin` with a generated
+password. Use them to sign in to CKAN's own web pages.
+
+> [!IMPORTANT]
+> **The CKAN admin password is stored in the NDP Federation**, with the
+> Endpoint's configuration, so it can be recovered later. **Do not use a
+> password you use for anything else.** Leave it blank and the installer
+> generates one.
+
+Installing takes several minutes the
 first time (CKAN, Solr and Postgres). Ports that clash with other services are
 avoided automatically — press Enter to accept the suggested ones.
 
