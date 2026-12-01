@@ -29,7 +29,7 @@ def check_ckan_status(local=True) -> bool:
     """
     logger.info(f"Checking CKAN status, local={local}")
     logger.info(f"CKAN URL: {ckan_settings.ckan_url}")
-    logger.info(f"CKAN API Key: {ckan_settings.ckan_api_key}")
+    logger.info(f"CKAN API key set: {bool(ckan_settings.ckan_api_key)}")
 
     if local:
         ckan = ckan_settings.ckan

@@ -96,3 +96,17 @@ class TestCheckCkanStatus:
         assert result is True
         # Should use local ckan
         assert mock_ckan.action.status_show.called
+
+
+@patch("api.services.status_services.check_ckan_status.ckan_settings")
+def test_the_api_key_never_reaches_the_log(mock_ckan_settings, caplog):
+    """The status check says whether the key is set, never the key (#447)."""
+    mock_ckan_settings.ckan.action.status_show.return_value = {"version": "2.9"}
+    mock_ckan_settings.ckan_url = "http://localhost:5000"
+    mock_ckan_settings.ckan_api_key = "very-secret-key"
+
+    with caplog.at_level("DEBUG"):
+        check_ckan_status(local=True)
+
+    assert "very-secret-key" not in caplog.text
+    assert "CKAN API key set: True" in caplog.text
