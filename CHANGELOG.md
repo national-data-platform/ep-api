@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.2] - 2026-12-01
+
+### Fixed
+- **The CKAN status check no longer writes the CKAN API key to the log** (#447). It logs only whether the key is set.
+
 ## [1.1.1] - 2026-11-30
 
 ### Fixed
