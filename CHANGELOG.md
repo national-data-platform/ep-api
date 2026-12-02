@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-02
+
+### Added
+- **The Endpoint hands its CKAN to the NDP search engine** (#451). With every metrics report, public or not, it sends its CKAN URL and `CKAN_API_KEY` to the Federation (`PUT /ep/<FEDERATION_CONFIG_ID>/catalog-access`, Federation 2.3.0 or later), signed in as its own client (`OIDC_SERVICE_CLIENT_ID`). The search engine uses them to list the Endpoint's private datasets for its members. Not through the metrics, which are not authenticated. New settings `FEDERATION_CONFIG_ID` and `SEARCH_CKAN_URL`; nothing is sent while a setting is missing, and an older Federation is logged once. The key is never logged.
+- **The installer writes those settings** (#451): `FEDERATION_CONFIG_ID` with `--config-id`, and `SEARCH_CKAN_URL` as `http://<NetBird IP>:<CKAN app port>` for the CKAN it installs, or from the new `--search-ckan-url`. It warns that the key is handed over.
+- **IMPORTANT:** the key is an admin key of the Endpoint's CKAN; whoever holds the search engine's client, or reads the Federation's database, can change that catalog. Leave `SEARCH_CKAN_URL` empty to hand nothing over.
+
 ## [1.2.0] - 2026-12-01
 
 ### Changed

@@ -28,11 +28,15 @@ class Settings(BaseSettings):
 
     swagger_title: str = "API Documentation"
     swagger_description: str = "This is the API documentation."
-    swagger_version: str = "1.2.0"
+    swagger_version: str = "1.3.0"
     root_path: str = ""  # API root path prefix (e.g., "/test" or "")
     is_public: bool = True
     metrics_endpoint: str = "https://federation.ndp.utah.edu/metrics/"
     metrics_interval_seconds: int = 3300  # 55 minutes
+    # Catalog access for the NDP search engine (#451): this Endpoint's
+    # configuration id, and its CKAN as the search engine reaches it.
+    federation_config_id: str = ""
+    search_ckan_url: str = ""
     organization: str = "Unknown Organization"
     ep_name: str = "Unknown EP"
     use_jupyterlab: bool = False
