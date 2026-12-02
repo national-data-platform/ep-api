@@ -177,6 +177,8 @@ backend="none"
 mongodb_url=""
 ckan_url=""
 ckan_api_key=""
+# This CKAN as the NDP search engine reaches it, over NetBird (#451).
+search_ckan_url=""
 ckan_dir=""
 ckan_repo="$CKAN_REPO_DEFAULT"
 ckan_sysadmin=""
@@ -416,6 +418,9 @@ With --backend ckan, a CKAN is installed unless you point at one you already
 have:
   --ckan-url <url>        Use this existing CKAN instead of installing one
   --ckan-api-key <key>    API key for that CKAN (required with --ckan-url)
+  --search-ckan-url <url> this CKAN as the NDP search engine reaches it over NetBird;
+                          default http://<NetBird IP>:<CKAN app port> for the CKAN
+                          this script installs, none for --ckan-url
   --ckan-dir <path>       Where to install CKAN. Default: <repo>/../ndp-ckan
   --ckan-repo <url>       Default: $CKAN_REPO_DEFAULT
   --ckan-sysadmin <name>  Sysadmin account to create. Default: the one in the
@@ -477,6 +482,7 @@ while [[ $# -gt 0 ]]; do
     --mongodb-url)     mongodb_url="${2:-}"; cli_given+="mongodb_url "; shift 2 ;;
     --ckan-url)        ckan_url="${2:-}"; cli_given+="ckan_url "; shift 2 ;;
     --ckan-api-key)    ckan_api_key="${2:-}"; shift 2 ;;
+    --search-ckan-url) search_ckan_url="${2:-}"; shift 2 ;;
     --ckan-dir)        ckan_dir="${2:-}"; shift 2 ;;
     --ckan-repo)       ckan_repo="${2:-}"; shift 2 ;;
     --ckan-sysadmin)   ckan_sysadmin="${2:-}"; cli_given+="ckan_sysadmin "; shift 2 ;;
@@ -2674,7 +2680,28 @@ else
   put CKAN_VERIFY_SSL "False"
   warn "CKAN_VERIFY_SSL=False: the CKAN installed here has a self-signed certificate, so the
        Endpoint does not verify it. Fine on a private network; see docs/configuration.md."
+  # The search engine reaches this CKAN over NetBird, on its app port.
+  if [[ -z "$search_ckan_url" && -n "${netbird_ip:-}" ]]; then
+    search_ckan_url="http://${netbird_ip}:${ckan_app_port}"
+  fi
   ckan_url="$ckan_site_url"
+fi
+
+# Catalog access for the NDP search engine (#451). The Endpoint hands the
+# Federation this CKAN's URL and API key with every metrics report, signed in
+# as its own client, so the search engine can list its private datasets for
+# its members. The configuration id names where; SEARCH_CKAN_URL is the CKAN
+# as the search engine reaches it.
+[[ -n "$config_id" ]] && put FEDERATION_CONFIG_ID "$config_id"
+if [[ "$backend" == "ckan" && -n "$search_ckan_url" ]]; then
+  put SEARCH_CKAN_URL "$search_ckan_url"
+  ok "The NDP search engine will reach this CKAN at $search_ckan_url"
+  warn "IMPORTANT: this CKAN's API key (an admin key) is handed to the NDP Federation
+       for the search engine, so it can list this Endpoint's private datasets for
+       its members. Whoever holds the search engine's client can change this catalog."
+elif [[ "$backend" == "ckan" ]]; then
+  info "SEARCH_CKAN_URL not set (no NetBird address): the NDP search engine will not"
+  info "list this CKAN's private datasets. Use --search-ckan-url to set it."
 fi
 
 # Access requests are stored in MongoDB, read through

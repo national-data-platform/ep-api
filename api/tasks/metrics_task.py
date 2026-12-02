@@ -13,6 +13,7 @@ from api.config.ckan_settings import ckan_settings
 from api.config.kafka_settings import kafka_settings
 from api.config.minio_settings import s3_settings
 from api.config.swagger_settings import swagger_settings
+from api.tasks.catalog_access_task import send_catalog_access
 from api.services.status_services import (
     get_num_datasets,
     get_num_services,
@@ -142,6 +143,11 @@ async def record_system_metrics():
 
             except Exception as e:
                 logger.error(f"Error posting metrics: {e}")
+
+        # Hand the search engine this CKAN, with every report and whether or
+        # not the Endpoint is public: a private one's members search it too
+        # (#451). It never raises.
+        await asyncio.to_thread(send_catalog_access)
 
         # Sleep before next iteration
         await asyncio.sleep(swagger_settings.metrics_interval_seconds)

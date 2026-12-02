@@ -382,6 +382,7 @@ not into it.
 | Option | |
 |---|---|
 | `--ckan-url`, `--ckan-api-key` | use a CKAN that already exists instead of installing one |
+| `--search-ckan-url <url>` | this CKAN as the NDP search engine reaches it over NetBird; default `http://<NetBird IP>:<ckan-app-port>` for the CKAN the script installs, none for `--ckan-url` |
 | `--ckan-dir <path>` | where to install it, default `../ndp-ckan` |
 | `--ckan-repo <url>` | default `https://github.com/sci-ndp/pop-ckan-docker.git` |
 | `--ckan-sysadmin <name>` | account to create; default the configuration's, else `ckan_admin` |
@@ -390,6 +391,14 @@ not into it.
 | `--ckan-ssl-port <port>` | CKAN's https port on the host, default `8443` |
 | `--ckan-http-port <port>` | CKAN's http port on the host, default `81` |
 | `--ckan-app-port <port>` | CKAN's application port on the host, default `5000` |
+
+> [!IMPORTANT]
+> **The CKAN API key is handed to the NDP Federation for the search engine**
+> (since 1.3.0), so it can list this Endpoint's private datasets for its
+> members. It is an admin key of this CKAN: whoever holds the search engine's
+> client can change the catalog. The installer writes `FEDERATION_CONFIG_ID`
+> and `SEARCH_CKAN_URL`; leave `SEARCH_CKAN_URL` empty in `.env` to hand
+> nothing over. See docs/configuration.md.
 
 The minted token, the CKAN URL and the sysadmin credentials are written to
 `.env.install-state` (mode 600, ignored by git). Re-running the installer
