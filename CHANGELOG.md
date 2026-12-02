@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-12-02
+
+### Fixed
+- **The search engine is given a CKAN address that answers** (#451). The installer wrote `SEARCH_CKAN_URL` as `http://<NetBird IP>:<CKAN app port>`, but the CKAN stack it installs publishes only its nginx https port, so the search engine could not reach the CKAN (seen in a real install from the test portal). It is now `https://<NetBird IP>:<CKAN https port>`; the certificate is self-signed, so the search engine has to skip certificate checks, as the Endpoint does (`CKAN_VERIFY_SSL=False`). Endpoints installed with 1.3.0 get it on their next run of the installer, or by setting `SEARCH_CKAN_URL` in `.env`.
+
 ## [1.3.0] - 2026-12-02
 
 ### Added

@@ -382,7 +382,7 @@ not into it.
 | Option | |
 |---|---|
 | `--ckan-url`, `--ckan-api-key` | use a CKAN that already exists instead of installing one |
-| `--search-ckan-url <url>` | this CKAN as the NDP search engine reaches it over NetBird; default `http://<NetBird IP>:<ckan-app-port>` for the CKAN the script installs, none for `--ckan-url` |
+| `--search-ckan-url <url>` | this CKAN as the NDP search engine reaches it over NetBird; default `https://<NetBird IP>:<ckan-ssl-port>` (self-signed certificate) for the CKAN the script installs, none for `--ckan-url` |
 | `--ckan-dir <path>` | where to install it, default `../ndp-ckan` |
 | `--ckan-repo <url>` | default `https://github.com/sci-ndp/pop-ckan-docker.git` |
 | `--ckan-sysadmin <name>` | account to create; default the configuration's, else `ckan_admin` |

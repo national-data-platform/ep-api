@@ -495,7 +495,7 @@ reference: [configuration.md](../configuration.md).
 | `S3_ENABLED` | `False` (`minio_settings.py:7`) | `True` | from the S3 prompt | report flag |
 | `PRE_CKAN_ENABLED`, `PRE_CKAN_URL`, `PRE_CKAN_API_KEY`, `PRE_CKAN_ORGANIZATION` | `ckan_settings.py:14-18` | `False`, empty | from the registration (`pre_ckan_url`, `pre_ckan_key`, `ep-<config-id>`) | staging catalog; report flag |
 | `OIDC_SERVICE_CLIENT_ID`, `OIDC_SERVICE_CLIENT_SECRET`, `AUTHZ_REALM` | empty, empty, `NDP` (`swagger_settings.py`) | empty, empty, `NDP` | from the registration's client, secret and realm | the client whose gates decide who may enter and write; `ndp_ep/<OIDC_SERVICE_CLIENT_ID>` is the group an approved access request grants, and the secret signs the Endpoint in to the AAI API to grant it |
-| `FEDERATION_CONFIG_ID`, `SEARCH_CKAN_URL` | empty (`swagger_settings.py`) | empty | `--config-id`; `http://<NETBIRD_IP>:<CKAN app port>` for an installed CKAN, or `--search-ckan-url` | catalog access for the search engine (section 2.6, since 1.3.0) |
+| `FEDERATION_CONFIG_ID`, `SEARCH_CKAN_URL` | empty (`swagger_settings.py`) | empty | `--config-id`; `https://<NETBIRD_IP>:<CKAN https port>` for an installed CKAN, or `--search-ckan-url` | catalog access for the search engine (section 2.6, since 1.3.0) |
 | `AFFINITIES_ENABLED`, `AFFINITIES_URL`, `AFFINITIES_EP_UUID` | `False`, empty (`affinities_settings.py:30-33`) | `False`, empty | always `AFFINITIES_ENABLED=False`; UUID never set | Affinities registration of datasets/services; the UUID also feeds the Pelican event client id fallback |
 
 Installer-only switches (not in `.env`): `--federation-url`, `--env prod|test`,

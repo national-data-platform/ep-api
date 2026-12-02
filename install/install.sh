@@ -419,8 +419,8 @@ have:
   --ckan-url <url>        Use this existing CKAN instead of installing one
   --ckan-api-key <key>    API key for that CKAN (required with --ckan-url)
   --search-ckan-url <url> this CKAN as the NDP search engine reaches it over NetBird;
-                          default http://<NetBird IP>:<CKAN app port> for the CKAN
-                          this script installs, none for --ckan-url
+                          default https://<NetBird IP>:<CKAN https port> for the
+                          CKAN this script installs, none for --ckan-url
   --ckan-dir <path>       Where to install CKAN. Default: <repo>/../ndp-ckan
   --ckan-repo <url>       Default: $CKAN_REPO_DEFAULT
   --ckan-sysadmin <name>  Sysadmin account to create. Default: the one in the
@@ -2680,9 +2680,11 @@ else
   put CKAN_VERIFY_SSL "False"
   warn "CKAN_VERIFY_SSL=False: the CKAN installed here has a self-signed certificate, so the
        Endpoint does not verify it. Fine on a private network; see docs/configuration.md."
-  # The search engine reaches this CKAN over NetBird, on its app port.
+  # The search engine reaches this CKAN over NetBird, through its nginx: the
+  # https port is the only one the CKAN stack publishes (its certificate is
+  # self-signed, as for the Endpoint itself).
   if [[ -z "$search_ckan_url" && -n "${netbird_ip:-}" ]]; then
-    search_ckan_url="http://${netbird_ip}:${ckan_app_port}"
+    search_ckan_url="https://${netbird_ip}:${ckan_ssl_port}"
   fi
   ckan_url="$ckan_site_url"
 fi
