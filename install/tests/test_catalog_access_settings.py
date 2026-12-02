@@ -94,4 +94,6 @@ def test_by_default_the_search_url_is_the_ckan_https_port_over_netbird(
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
-    assert _endpoint_env(checkout)["SEARCH_CKAN_URL"] == f"https://100.64.0.7:{ssl_port}"
+    assert (
+        _endpoint_env(checkout)["SEARCH_CKAN_URL"] == f"https://100.64.0.7:{ssl_port}"
+    )
