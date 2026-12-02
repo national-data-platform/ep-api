@@ -28,13 +28,13 @@ def _endpoint_env(checkout):
 
 def test_the_configuration_id_and_the_search_url_are_written(checkout, federation):
     result = _install(
-        checkout, federation, "--search-ckan-url", "http://100.92.10.4:5000"
+        checkout, federation, "--search-ckan-url", "https://100.92.10.4:8443"
     )
 
     assert result.returncode == 0, result.stdout + result.stderr
     env = _endpoint_env(checkout)
     assert env["FEDERATION_CONFIG_ID"] == CONFIG_ID
-    assert env["SEARCH_CKAN_URL"] == "http://100.92.10.4:5000"
+    assert env["SEARCH_CKAN_URL"] == "https://100.92.10.4:8443"
     assert "admin key" in result.stdout + result.stderr
 
 
@@ -46,3 +46,52 @@ def test_without_netbird_or_the_flag_no_search_url_is_written(checkout, federati
     assert env["FEDERATION_CONFIG_ID"] == CONFIG_ID
     assert env.get("SEARCH_CKAN_URL", "") == ""
     assert "--search-ckan-url" in result.stdout + result.stderr
+
+
+NETBIRD_URL = "https://netbird.example.org"
+
+
+def test_by_default_the_search_url_is_the_ckan_https_port_over_netbird(
+    checkout, federation
+):
+    """The CKAN stack publishes only its nginx https port (real install,
+    2026-12-02): http://<NetBird IP>:<app port> did not answer."""
+    import os
+    import subprocess
+
+    from test_ckan_admin_in_federation import BASH, _ckan_args, _env
+
+    federation["config"]["netbird_management_url"] = NETBIRD_URL
+    netbird = checkout["stubs"] / "netbird"
+    netbird.write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = status ] && printf \'{"management":{"url":"'
+        + NETBIRD_URL
+        + '","connected":true},"netbirdIp":"100.64.0.7/16"}\'\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    netbird.chmod(0o755)
+    args = [a for a in _ckan_args(checkout, federation) if a != "--no-netbird"]
+    ssl_port = args[args.index("--ckan-ssl-port") + 1]
+    env = _env()
+    env["PATH"] = f"{checkout['stubs']}{os.pathsep}{env['PATH']}"
+
+    result = subprocess.run(
+        [
+            BASH,
+            str(checkout["root"] / "install" / "install.sh"),
+            "--config-id",
+            CONFIG_ID,
+            *args,
+            "--yes",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env=env,
+        stdin=subprocess.DEVNULL,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _endpoint_env(checkout)["SEARCH_CKAN_URL"] == f"https://100.64.0.7:{ssl_port}"

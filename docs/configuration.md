@@ -564,8 +564,11 @@ working. The key is never logged.
 
 `SEARCH_CKAN_URL` is the CKAN as the search engine reaches it, over NetBird.
 **Where:** the installer writes `FEDERATION_CONFIG_ID` with `--config-id`, and
-`SEARCH_CKAN_URL` as `http://<NETBIRD_IP>:<CKAN app port>` for the CKAN it
+`SEARCH_CKAN_URL` as `https://<NETBIRD_IP>:<CKAN https port>` for the CKAN it
 installs when the machine has a NetBird address, or from `--search-ckan-url`.
+That CKAN publishes only its https port, with a self-signed certificate, so
+the search engine has to skip certificate checks for it, as the Endpoint does
+(`CKAN_VERIFY_SSL=False`).
 
 > [!IMPORTANT]
 > `CKAN_API_KEY` is an **admin** key of this CKAN. Once handed over, whoever
