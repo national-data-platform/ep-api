@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-12-03
+
+### Fixed
+- **A reinstall keeps the right CKAN port in `SEARCH_CKAN_URL`** (#454). Re-running the installer reuses the CKAN it installed earlier, but proposes a free CKAN port, and the running CKAN already holds its own, so a different one is proposed (8444 instead of 8443). `SEARCH_CKAN_URL` was built from the proposed port, so the Federation was given a CKAN address on which nothing listens. When the CKAN is reused, its https port is now read from the CKAN checkout's `.env` (`NGINX_SSLPORT_HOST`). Endpoints affected get it on their next run of the installer, or by fixing `SEARCH_CKAN_URL` in `.env`.
+
 ## [1.3.1] - 2026-12-02
 
 ### Fixed
