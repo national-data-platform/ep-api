@@ -2585,6 +2585,11 @@ else
     ok "CKAN already installed and reachable at $saved_url — reusing its API key"
     ckan_site_url="$saved_url"
     ckan_api_key="$saved_key"
+    # The reused CKAN keeps the https port it was started on, not the free
+    # one proposed this run: SEARCH_CKAN_URL is built from it (issue #454).
+    reused_ssl_port="$(grep -E '^NGINX_SSLPORT_HOST=' "$ckan_dir/.env" 2>/dev/null \
+      | tail -n1 | cut -d= -f2- | tr -d '"' || true)"
+    [[ -z "$reused_ssl_port" ]] || ckan_ssl_port="$reused_ssl_port"
   else
     step "Installing CKAN"
 

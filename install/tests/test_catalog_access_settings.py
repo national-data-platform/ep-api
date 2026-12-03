@@ -97,3 +97,62 @@ def test_by_default_the_search_url_is_the_ckan_https_port_over_netbird(
     assert (
         _endpoint_env(checkout)["SEARCH_CKAN_URL"] == f"https://100.64.0.7:{ssl_port}"
     )
+
+
+def test_a_reinstall_keeps_the_reused_ckans_port_in_the_search_url(
+    checkout, federation
+):
+    """Re-running proposes a free CKAN port, but the CKAN installed earlier is
+    reused on the port it was started on; the search URL must name that one
+    (issue #454, upgrading the test Endpoint to 1.3.1)."""
+    import os
+    import subprocess
+
+    from test_ckan_admin_in_federation import BASH, _ckan_args, _env, _free_port
+
+    federation["config"]["netbird_management_url"] = NETBIRD_URL
+    netbird = checkout["stubs"] / "netbird"
+    netbird.write_text(
+        "#!/bin/sh\n"
+        '[ "$1" = status ] && printf \'{"management":{"url":"'
+        + NETBIRD_URL
+        + '","connected":true},"netbirdIp":"100.64.0.7/16"}\'\n'
+        "exit 0\n",
+        encoding="utf-8",
+    )
+    netbird.chmod(0o755)
+    env = _env()
+    env["PATH"] = f"{checkout['stubs']}{os.pathsep}{env['PATH']}"
+
+    def run(args):
+        return subprocess.run(
+            [
+                BASH,
+                str(checkout["root"] / "install" / "install.sh"),
+                "--config-id",
+                CONFIG_ID,
+                *args,
+                "--yes",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=180,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
+
+    first = [a for a in _ckan_args(checkout, federation) if a != "--no-netbird"]
+    installed_port = first[first.index("--ckan-ssl-port") + 1]
+    result = run(first)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    second = list(first)
+    second[second.index("--ckan-ssl-port") + 1] = str(_free_port())
+    result = run(second)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "reusing its API key" in result.stdout + result.stderr
+    assert (
+        _endpoint_env(checkout)["SEARCH_CKAN_URL"]
+        == f"https://100.64.0.7:{installed_port}"
+    )
