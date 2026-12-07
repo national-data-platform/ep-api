@@ -4,7 +4,7 @@
 
 import logging
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from api.config import catalog_settings, ckan_settings
 from api.repositories import CKANRepository
@@ -61,6 +61,29 @@ EXCLUDED_FIELDS = {
 }
 
 SUBMITTED_STATUS_EXTRA = {"key": "status", "value": "submitted"}
+
+# Local extra that records which PRE-CKAN dataset a publish created, so later
+# changes to the local dataset can follow it there (issue #457). The name can
+# differ from the local one (see the auto-rename below), so the id is kept.
+PRECKAN_ID_EXTRA = "ndp_preckan_id"
+
+# Resource fields CKAN manages itself; they are not copied to PRE-CKAN.
+EXCLUDED_RESOURCE_FIELDS = {
+    "id",
+    "package_id",
+    "revision_id",
+    "created",
+    "metadata_modified",
+    "state",
+    "position",
+    "datastore_active",
+    "url_type",
+    "hash",
+    "size",
+    "cache_url",
+    "cache_last_updated",
+    "last_modified",
+}
 
 
 def _publish_failure(
@@ -170,6 +193,110 @@ def _with_submitted_status(
     return cleaned
 
 
+def with_extra(
+    extras: Optional[List[Dict[str, Any]]], key: str, value: str
+) -> List[Dict[str, Any]]:
+    """Return a new extras list where ``key`` is set to ``value`` exactly once."""
+    cleaned = [
+        extra
+        for extra in (extras or [])
+        if not (isinstance(extra, dict) and extra.get("key") == key)
+    ]
+    cleaned.append({"key": key, "value": value})
+    return cleaned
+
+
+def build_preckan_payload(
+    dataset: Dict[str, Any], local_repository
+) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """
+    Turn a local dataset into what is sent to PRE-CKAN.
+
+    Used by the first publish and by every later sync of the submission
+    (issue #457), so both send the same thing: the dataset without the
+    fields CKAN manages, in the staging organization, marked
+    ``status=submitted``, and its resources without their CKAN fields.
+
+    Parameters
+    ----------
+    dataset : Dict[str, Any]
+        The dataset as the local catalog returns it.
+    local_repository
+        The local catalog, used to name the organization when
+        ``PRE_CKAN_ORGANIZATION`` is not set.
+
+    Returns
+    -------
+    Tuple[Dict[str, Any], List[Dict[str, Any]]]
+        The dataset fields (without resources) and the resources.
+    """
+    dataset_dict = {
+        key: value
+        for key, value in dataset.items()
+        if key not in EXCLUDED_FIELDS and value is not None
+    }
+
+    # Override owner_org with PRE-CKAN organization if configured
+    if ckan_settings.pre_ckan_organization:
+        original_org = dataset_dict.get("owner_org", "none")
+        dataset_dict["owner_org"] = ckan_settings.pre_ckan_organization
+        logger.info(
+            f"Using PRE-CKAN organization '{ckan_settings.pre_ckan_organization}' "
+            f"(original: '{original_org}')"
+        )
+    else:
+        # Publishing without it works only where the staging catalog holds
+        # the same organizations and the credentials can write to them.
+        # Everywhere else this is what makes the write be refused, so it is
+        # said out loud before the attempt rather than guessed at
+        # afterwards (issue #274).
+        logger.warning(
+            "PRE_CKAN_ORGANIZATION is not set; the dataset keeps its local "
+            "organization and PRE-CKAN will refuse the write unless those "
+            "credentials own it."
+        )
+        # Resolve owner_org: if it's a UUID, get the org name from local catalog
+        owner_org = dataset_dict.get("owner_org")
+        if owner_org:
+            try:
+                org = local_repository.organization_show(id=owner_org)
+                # Use org name instead of UUID for PRE-CKAN compatibility
+                dataset_dict["owner_org"] = org.get("name", owner_org)
+                logger.info(
+                    f"Resolved owner_org '{owner_org}' to '{dataset_dict['owner_org']}'"
+                )
+            except Exception:
+                # If we can't resolve, keep original value
+                logger.warning(
+                    f"Could not resolve owner_org '{owner_org}', using as-is"
+                )
+
+    # Mark the Pre-CKAN copy as freshly submitted for review. Any previous
+    # status entry is dropped so re-published datasets always go back to
+    # the start of the review queue.
+    dataset_dict["extras"] = _with_submitted_status(dataset_dict.get("extras"))
+
+    # The link back to the PRE-CKAN copy is the Endpoint's own bookkeeping.
+    dataset_dict["extras"] = [
+        extra
+        for extra in dataset_dict["extras"]
+        if not (isinstance(extra, dict) and extra.get("key") == PRECKAN_ID_EXTRA)
+    ]
+
+    # Extract resources to create separately, without their system fields
+    resources = dataset_dict.pop("resources", None) or []
+    cleaned_resources = [
+        {
+            key: value
+            for key, value in resource.items()
+            if key not in EXCLUDED_RESOURCE_FIELDS and value is not None
+        }
+        for resource in resources
+    ]
+
+    return dataset_dict, cleaned_resources
+
+
 def publish_dataset_to_preckan(
     dataset_id: str,
     user_info: Optional[Dict[str, Any]] = None,
@@ -227,82 +354,7 @@ def publish_dataset_to_preckan(
     except Exception as exc:
         raise ValueError(f"Dataset not found in local catalog: {str(exc)}")
 
-    # Prepare dataset dict for PRE-CKAN (exclude system fields)
-    dataset_dict = {
-        key: value
-        for key, value in dataset.items()
-        if key not in EXCLUDED_FIELDS and value is not None
-    }
-
-    # Override owner_org with PRE-CKAN organization if configured
-    if ckan_settings.pre_ckan_organization:
-        original_org = dataset_dict.get("owner_org", "none")
-        dataset_dict["owner_org"] = ckan_settings.pre_ckan_organization
-        logger.info(
-            f"Using PRE-CKAN organization '{ckan_settings.pre_ckan_organization}' "
-            f"(original: '{original_org}')"
-        )
-    else:
-        # Publishing without it works only where the staging catalog holds
-        # the same organizations and the credentials can write to them.
-        # Everywhere else this is what makes the write be refused, so it is
-        # said out loud before the attempt rather than guessed at
-        # afterwards (issue #274).
-        logger.warning(
-            "PRE_CKAN_ORGANIZATION is not set; the dataset keeps its local "
-            "organization and PRE-CKAN will refuse the write unless those "
-            "credentials own it."
-        )
-        # Resolve owner_org: if it's a UUID, get the org name from local catalog
-        owner_org = dataset_dict.get("owner_org")
-        if owner_org:
-            try:
-                org = local_repository.organization_show(id=owner_org)
-                # Use org name instead of UUID for PRE-CKAN compatibility
-                dataset_dict["owner_org"] = org.get("name", owner_org)
-                logger.info(
-                    f"Resolved owner_org '{owner_org}' to '{dataset_dict['owner_org']}'"
-                )
-            except Exception:
-                # If we can't resolve, keep original value
-                logger.warning(
-                    f"Could not resolve owner_org '{owner_org}', using as-is"
-                )
-
-    # Mark the Pre-CKAN copy as freshly submitted for review. Any previous
-    # status entry is dropped so re-published datasets always go back to
-    # the start of the review queue.
-    dataset_dict["extras"] = _with_submitted_status(dataset_dict.get("extras"))
-
-    # Extract resources to create separately
-    resources = dataset_dict.pop("resources", [])
-
-    # Clean up resources (remove system fields)
-    cleaned_resources = []
-    for resource in resources:
-        cleaned_resource = {
-            key: value
-            for key, value in resource.items()
-            if key
-            not in {
-                "id",
-                "package_id",
-                "revision_id",
-                "created",
-                "metadata_modified",
-                "state",
-                "position",
-                "datastore_active",
-                "url_type",
-                "hash",
-                "size",
-                "cache_url",
-                "cache_last_updated",
-                "last_modified",
-            }
-            and value is not None
-        }
-        cleaned_resources.append(cleaned_resource)
+    dataset_dict, cleaned_resources = build_preckan_payload(dataset, local_repository)
 
     # Create dataset in PRE-CKAN. If PRE-CKAN reports that the name (or
     # the derived URL) is already in use, retry once with a timestamp
@@ -361,9 +413,16 @@ def publish_dataset_to_preckan(
     try:
         local_repository.package_patch(
             id=dataset_id,
-            extras=_with_submitted_status(dataset.get("extras")),
+            extras=with_extra(
+                _with_submitted_status(dataset.get("extras")),
+                PRECKAN_ID_EXTRA,
+                new_dataset_id,
+            ),
         )
-        logger.info(f"Local dataset '{dataset_id}' marked as submitted in extras")
+        logger.info(
+            f"Local dataset '{dataset_id}' marked as submitted, "
+            f"linked to PRE-CKAN {new_dataset_id}"
+        )
     except Exception as exc:
         logger.warning(
             f"Failed to mark local dataset '{dataset_id}' as submitted: " f"{str(exc)}"

@@ -13,6 +13,7 @@ from api.services.affinities_services.sync import (
     forget_in_affinities,
 )
 from api.services.auth_services import ep_editor_gate
+from api.services.dataset_services.preckan_sync import withdraw_from_preckan
 
 router = APIRouter()
 
@@ -73,6 +74,8 @@ async def delete_resource(
         dataset = fetch_dataset(resource_id, repository=repository)
         dataset_services.delete_dataset(resource_id=resource_id, repository=repository)
         await forget_in_affinities(dataset)
+        # A pending PRE-CKAN submission is withdrawn too (non-blocking; #457)
+        withdraw_from_preckan(dataset, server)
         return {"message": f"{resource_id} deleted successfully"}
 
     except Exception as e:
@@ -145,6 +148,8 @@ async def delete_resource_by_name(
             dataset_name=resource_name, repository=repository
         )
         await forget_in_affinities(dataset)
+        # A pending PRE-CKAN submission is withdrawn too (non-blocking; #457)
+        withdraw_from_preckan(dataset, server)
         return {"message": f"{resource_name} deleted successfully"}
 
     except Exception as e:

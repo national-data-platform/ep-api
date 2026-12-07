@@ -14,6 +14,7 @@ from api.models.resource_patch_model import ResourcePatchRequest
 from api.repositories import CKANRepository
 from api.services import dataset_services
 from api.services.auth_services import ep_editor_gate
+from api.services.dataset_services.preckan_sync import sync_with_preckan
 
 router = APIRouter()
 
@@ -166,6 +167,9 @@ async def patch_resource_by_id(
             format=data.format,
             repository=repository,
         )
+        # The pending PRE-CKAN submission follows (non-blocking; #457)
+        if isinstance(result, dict):
+            sync_with_preckan(result.get("package_id"), server)
         return result
 
     except HTTPException as he:

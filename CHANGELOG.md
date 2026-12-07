@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-07
+
+### Added
+- **A published dataset's PRE-CKAN submission follows the local dataset** (#457). Publishing now stores the staging id on the local dataset (`ndp_preckan_id` extra). While the submission waits for review, every local update of the dataset or of one of its resources replaces it with the current metadata and resources: it keeps its staging name and organization and stays `status=submitted`. Deleting the local dataset, or its organization with `cascade`, withdraws it with a soft delete, which the Endpoint's staging key is allowed to do. Once the submission has been reviewed it is left alone, and the local `status` extra is set to `approved` or `rejected`. Nothing here fails the request: errors are logged.
+- Not covered: the production copy of an approved dataset. Changing it from the Endpoint needs a change in the NDP catalog plugin. Datasets published before 1.4.0 are followed only after they are published again.
+
 ## [1.3.2] - 2026-12-03
 
 ### Fixed

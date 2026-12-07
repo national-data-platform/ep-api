@@ -6,9 +6,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from api.config import catalog_settings, ckan_settings
 from api.models.update_service_model import ServiceUpdateRequest
 from api.repositories import CKANRepository
-from api.services.auth_services import ep_editor_gate
-from api.services.service_services import patch_service
 from api.services.affinities_services.sync import sync_with_affinities
+from api.services.auth_services import ep_editor_gate
+from api.services.dataset_services.preckan_sync import sync_with_preckan
+from api.services.service_services import patch_service
 
 router = APIRouter()
 
@@ -179,6 +180,8 @@ async def patch_service_endpoint(
 
         # Affinities follows the change (non-blocking; #279)
         await sync_with_affinities(service_id, repository=repository)
+        # The pending PRE-CKAN submission follows too (non-blocking; #457)
+        sync_with_preckan(service_id, server)
 
         return {"message": "Service updated successfully"}
 

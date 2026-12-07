@@ -9,6 +9,7 @@ from api.repositories import CKANRepository
 from api.services import organization_services
 from api.services.affinities_services.sync import forget_in_affinities
 from api.services.auth_services import ep_editor_gate
+from api.services.dataset_services.preckan_sync import withdraw_from_preckan
 
 router = APIRouter()
 
@@ -91,6 +92,8 @@ async def delete_organization(
             await forget_in_affinities(
                 {"organization": {"name": organization_name}, **dataset}
             )
+            # and their pending PRE-CKAN submissions are withdrawn (#457)
+            withdraw_from_preckan(dataset, server)
         return {"message": "Organization deleted successfully"}
 
     except Exception as e:
