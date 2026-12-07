@@ -350,6 +350,12 @@ locally is 404; the staging catalog refusing the credentials is 403, refusing
 the content is 400, and any other failure there is 502. The full flow is in
 [sequence-diagrams/publishing-a-dataset.md](sequence-diagrams/publishing-a-dataset.md).
 
+The local dataset records the staging id in the `ndp_preckan_id` extra. Until
+the submission is reviewed, later local updates replace it with the current
+metadata and resources, and deleting the local dataset withdraws it; once it is
+reviewed, the local `status` extra shows `approved` or `rejected`. See "After
+publishing" in the same document.
+
 ---
 
 ## URL, S3 and Kafka datasets

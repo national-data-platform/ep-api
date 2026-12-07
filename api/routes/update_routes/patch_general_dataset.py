@@ -7,9 +7,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from api.config import catalog_settings, ckan_settings
 from api.models.general_dataset_request_model import GeneralDatasetUpdateRequest
 from api.repositories import CKANRepository
+from api.services.affinities_services.sync import sync_with_affinities
 from api.services.auth_services import ep_editor_gate
 from api.services.dataset_services.general_dataset import patch_general_dataset
-from api.services.affinities_services.sync import sync_with_affinities
+from api.services.dataset_services.preckan_sync import sync_with_preckan
 
 router = APIRouter()
 
@@ -179,6 +180,8 @@ async def patch_general_dataset_endpoint(
 
         # Affinities follows the change (non-blocking; #279)
         await sync_with_affinities(dataset_id, repository=repository)
+        # The pending PRE-CKAN submission follows too (non-blocking; #457)
+        sync_with_preckan(dataset_id, server)
 
         return {"message": "Dataset updated successfully"}
 

@@ -9,6 +9,7 @@ from api.models.update_kafka_model import KafkaDataSourceUpdateRequest
 from api.services import kafka_services
 from api.services.affinities_services.sync import sync_with_affinities
 from api.services.auth_services import ep_editor_gate
+from api.services.dataset_services.preckan_sync import sync_with_preckan
 
 router = APIRouter()
 
@@ -154,6 +155,8 @@ async def update_kafka_datasource(
             raise HTTPException(status_code=404, detail="Kafka dataset not found")
         # Affinities follows the change (non-blocking; #279)
         await sync_with_affinities(dataset_id, ckan_instance=ckan_instance)
+        # The pending PRE-CKAN submission follows too (non-blocking; #457)
+        sync_with_preckan(dataset_id, server)
 
         return {"message": "Kafka dataset updated successfully"}
 
