@@ -150,6 +150,11 @@ FEDERATION_URL_TEST="https://test.federation.ndp.utah.edu"
 # The identity providers matching each Federation (issue #365).
 IDP_URL_DEFAULT="https://idp.nationaldataplatform.org"
 IDP_URL_TEST="https://idp-test.nationaldataplatform.org"
+# The platform whose user panel gives the access token each Federation
+# accepts: the test Federation only takes tokens from the test identity
+# provider, which the test platform signs in with (issue #443).
+PLATFORM_URL_DEFAULT="https://nationaldataplatform.org/"
+PLATFORM_URL_TEST="https://ndp-test.sdsc.edu/"
 
 CKAN_REPO_DEFAULT="https://github.com/sci-ndp/pop-ckan-docker.git"
 
@@ -172,10 +177,13 @@ backend="none"
 mongodb_url=""
 ckan_url=""
 ckan_api_key=""
+# This CKAN as the NDP search engine reaches it, over NetBird (#451).
+search_ckan_url=""
 ckan_dir=""
 ckan_repo="$CKAN_REPO_DEFAULT"
 ckan_sysadmin=""
 ckan_password=""
+ckan_admin_chosen=""
 ckan_site_url=""
 ckan_ssl_port="8443"
 ckan_http_port="81"
@@ -410,10 +418,17 @@ With --backend ckan, a CKAN is installed unless you point at one you already
 have:
   --ckan-url <url>        Use this existing CKAN instead of installing one
   --ckan-api-key <key>    API key for that CKAN (required with --ckan-url)
+  --search-ckan-url <url> this CKAN as the NDP search engine reaches it over NetBird;
+                          default https://<NetBird IP>:<CKAN https port> for the
+                          CKAN this script installs, none for --ckan-url
   --ckan-dir <path>       Where to install CKAN. Default: <repo>/../ndp-ckan
   --ckan-repo <url>       Default: $CKAN_REPO_DEFAULT
-  --ckan-sysadmin <name>  Sysadmin account to create. Default: ckan_admin
-  --ckan-password <pass>  Its password. Default: a generated one
+  --ckan-sysadmin <name>  Sysadmin account to create. Default: the one in the
+                          Federation configuration, else ckan_admin
+  --ckan-password <pass>  Its password. Default: the one in the Federation
+                          configuration, else a generated one. IMPORTANT: the
+                          password is stored in the Federation so it can be
+                          recovered later; never use one you use elsewhere.
   --ckan-site-url <url>   How the Endpoint reaches CKAN. Default: https://<host-ip>:<ssl-port>
   --ckan-ssl-port <port>  CKAN's https port on the host. Default: 8443
   --ckan-http-port <port> CKAN's http port on the host. Default: 81
@@ -467,10 +482,11 @@ while [[ $# -gt 0 ]]; do
     --mongodb-url)     mongodb_url="${2:-}"; cli_given+="mongodb_url "; shift 2 ;;
     --ckan-url)        ckan_url="${2:-}"; cli_given+="ckan_url "; shift 2 ;;
     --ckan-api-key)    ckan_api_key="${2:-}"; shift 2 ;;
+    --search-ckan-url) search_ckan_url="${2:-}"; shift 2 ;;
     --ckan-dir)        ckan_dir="${2:-}"; shift 2 ;;
     --ckan-repo)       ckan_repo="${2:-}"; shift 2 ;;
-    --ckan-sysadmin)   ckan_sysadmin="${2:-}"; shift 2 ;;
-    --ckan-password)   ckan_password="${2:-}"; shift 2 ;;
+    --ckan-sysadmin)   ckan_sysadmin="${2:-}"; cli_given+="ckan_sysadmin "; shift 2 ;;
+    --ckan-password)   ckan_password="${2:-}"; cli_given+="ckan_password "; shift 2 ;;
     --ckan-site-url)   ckan_site_url="${2:-}"; shift 2 ;;
     --ckan-ssl-port)   ckan_ssl_port="${2:-}"; ckan_ports_given="true"; shift 2 ;;
     --ckan-http-port)  ckan_http_port="${2:-}"; ckan_ports_given="true"; shift 2 ;;
@@ -898,6 +914,14 @@ default_idp_url() {
   fi
 }
 
+default_platform_url() {
+  if [[ "$(default_idp_url)" == "$IDP_URL_TEST" ]]; then
+    echo "$PLATFORM_URL_TEST"
+  else
+    echo "$PLATFORM_URL_DEFAULT"
+  fi
+}
+
 # Only the host: the AAI API (/api) and the realm (/realms/...) are paths on
 # it, and a remembered or Federation value may be an old /temp/information URL.
 idp_host() { printf '%s' "$1" | sed -E 's#^([A-Za-z]+://[^/]+).*#\1#'; }
@@ -909,6 +933,30 @@ ask() {
     read_reply __reply "  $__question${__default:+ [$__default]}: "
   fi
   printf -v "$__var" '%s' "${__reply:-$__default}"
+}
+
+# Shown wherever the CKAN admin password is asked for (issue #449).
+ckan_password_warning() {
+  echo
+  echo "${YELLOW}  ################################################################${NC}"
+  echo "${YELLOW}  #  IMPORTANT: this CKAN password is STORED IN THE NDP FEDERATION #${NC}"
+  echo "${YELLOW}  #  so it can be recovered later. Do NOT use a password you use   #${NC}"
+  echo "${YELLOW}  #  for anything else. Leave it blank to have one generated.      #${NC}"
+  echo "${YELLOW}  ################################################################${NC}"
+  echo
+}
+
+# The CKAN admin password, asked hidden until it is blank (generated) or has
+# the 8 characters CKAN requires.
+ask_ckan_password() {
+  ckan_password_warning
+  while true; do
+    ask_secret ckan_password "CKAN admin password (not shown; blank to generate one)"
+    [[ -z "$ckan_password" || ${#ckan_password} -ge 8 ]] && break
+    warn "CKAN needs at least 8 characters."
+  done
+  [[ -n "$ckan_password" ]] \
+    || ckan_password="$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')"
 }
 
 ask_secret() {
@@ -1238,7 +1286,7 @@ register_with_federation() {
 
   section "Access token" \
     "Your personal NDP access token. Get it from the user section of" \
-    "https://nationaldataplatform.org/ (sign in, then open your user panel)." \
+    "$(default_platform_url) (sign in, then open your user panel)." \
     "It authorizes the registration and identifies you as the Endpoint's" \
     "administrator. It is sent only to the Federation, never stored."
   get_ndp_token
@@ -1277,15 +1325,23 @@ PY
   ask poc "Contact email" ""
   [[ -n "$poc" ]] || fail "A contact email is required to register."
 
-  # The Federation requires ckan_name/ckan_password fields but only stores
-  # them — it never authenticates or provisions with them (the staging-catalog
-  # token is fetched with the user's own bearer token), and this installer
-  # never reads them back from a fetched config. So they are sent empty rather
-  # than prompted for: an Endpoint on MongoDB has no catalog admin, and one on
-  # CKAN gets its sysadmin from the CKAN install step. Sending them empty also
-  # keeps a real password out of the Federation's unauthenticated /ep/{id}.
+  # The admin of a CKAN this run installs is chosen here and stored in the
+  # Federation with the configuration, so it can be recovered later (issue
+  # #449). Without one (no catalog, MongoDB, an existing CKAN) they are sent
+  # empty.
   ckan_user=""
   ckan_pass=""
+  if [[ "$backend" == "ckan" && -z "$ckan_url" ]]; then
+    section "CKAN admin" \
+      "The administrator account of the CKAN this run installs, to sign in to" \
+      "CKAN's own web pages. It is stored in the Federation with this" \
+      "Endpoint's configuration."
+    ask ckan_sysadmin "CKAN admin username" "${ckan_sysadmin:-ckan_admin}"
+    [[ "$cli_given" == *" ckan_password "* && -n "$ckan_password" ]] || ask_ckan_password
+    ckan_user="$ckan_sysadmin"
+    ckan_pass="$ckan_password"
+    ckan_admin_chosen="true"
+  fi
 
   section "Listed on the platform" \
     "Whether this Endpoint reports its status to the NDP, so it shows up as" \
@@ -1433,7 +1489,7 @@ PY
       401)
         fail "The Federation did not accept your access token.
        It may have expired — get a fresh one from your user section at
-       https://nationaldataplatform.org/ and run the installer again."
+       $(default_platform_url) and run the installer again."
         ;;
       422)
         fail "The Federation rejected some of the values:
@@ -1717,9 +1773,13 @@ if interactive; then
     "Install MinIO alongside the Endpoint, or point at an S3-compatible" \
     "service you already run (including Amazon S3). Leave it off and the S3" \
     "tools are simply absent."
-  ask_yes_no want_s3 "Enable S3 object storage?" "no"
+  # What the command line or the remembered settings said is offered as the
+  # default, so Enter keeps it (issue #443).
+  ask_yes_no want_s3 "Enable S3 object storage?" "$want_s3"
   if [[ "$want_s3" == "yes" ]]; then
-    choose s3_choice "Which S3 should this Endpoint use?" 1 \
+    s3_default_choice=1
+    [[ -n "$s3_endpoint" ]] && s3_default_choice=2
+    choose s3_choice "Which S3 should this Endpoint use?" "$s3_default_choice" \
       "MinIO, installed alongside the Endpoint" \
       "An S3-compatible service I already have"
     # The bundled MinIO drops an endpoint remembered from a run that used an
@@ -1731,11 +1791,14 @@ if interactive; then
         "Connect to an S3-compatible service you already run. Give the" \
         "endpoint, credentials and region, reachable from the Endpoint" \
         "container."
-      ask s3_endpoint "S3 endpoint (host:port, or s3.amazonaws.com)" ""
-      ask s3_access_key "S3 access key" ""
-      ask_secret s3_secret_key "S3 secret key (not shown)"
-      ask s3_region "S3 region" "us-east-1"
-      ask_yes_no s3_secure "Use https to reach it?" "no"
+      ask s3_endpoint "S3 endpoint (host:port, or s3.amazonaws.com)" "$s3_endpoint"
+      ask s3_access_key "S3 access key" "$s3_access_key"
+      # A key given with --s3-secret-key is kept; asking would replace it
+      # with whatever is typed, or nothing.
+      [[ -n "$s3_secret_key" ]] || ask_secret s3_secret_key "S3 secret key (not shown)"
+      ask s3_region "S3 region" "$s3_region"
+      ask_yes_no s3_secure "Use https to reach it?" \
+        "$( [[ "$s3_secure" == "True" ]] && echo yes || echo no )"
       s3_secure="$( [[ "$s3_secure" == "yes" ]] && echo True || echo False )"
       [[ -n "$s3_endpoint" ]] || { warn "No endpoint given; S3 left off."; want_s3="no"; }
     fi
@@ -1790,7 +1853,12 @@ if interactive; then
     ask ckan_http_port "CKAN http port"        "$ckan_http_port"
     ask ckan_app_port  "CKAN application port" "$ckan_app_port"
     ckan_ports_given="true"
-    ask ckan_sysadmin  "CKAN sysadmin to create" "ckan_admin"
+    # Asked here only for a standalone Endpoint: when registering it was
+    # asked with the registration, and with --config-id it comes from the
+    # configuration (issue #449).
+    if [[ -z "$config_id" && "$ckan_admin_chosen" != "true" ]]; then
+      ask ckan_sysadmin "CKAN sysadmin to create" "${ckan_sysadmin:-ckan_admin}"
+    fi
   fi
 
   # Offered: what the command line or the remembered settings said, else the
@@ -1813,7 +1881,7 @@ if interactive; then
     "" \
     "The requests are stored in MongoDB, whatever the catalog is. One is" \
     "installed for it unless the catalog already provides one."
-  ask_yes_no want_access_requests "Enable access requests?" "no"
+  ask_yes_no want_access_requests "Enable access requests?" "$want_access_requests"
 
   # Last, so it stores what was actually answered rather than what was
   # offered. A failure here warns and nothing else: the Endpoint installs
@@ -1954,10 +2022,23 @@ emit("fed_affinities_url", cfg.get("affinities_url") or "")
 emit("fed_affinities_uid", cfg.get("affinities_uid") or "")
 # The AAI of the Federation's deployment (sci-ndp/ndp-federation#134).
 emit("fed_auth_api_url", cfg.get("auth_api_url") or "")
+# The CKAN admin chosen when registering (issue #449).
+emit("fed_ckan_name", cfg.get("ckan_name") or "")
+emit("fed_ckan_password", cfg.get("ckan_password") or "")
 PY
 )"
 
   ok "Registration for '${fed_ep_name:-unnamed}' (${fed_org:-no organization})"
+
+  # The CKAN admin registered with the configuration creates the CKAN this
+  # run installs, unless --ckan-sysadmin/--ckan-password say otherwise
+  # (issue #449).
+  if [[ -n "$fed_ckan_name" && "$cli_given" != *" ckan_sysadmin "* ]]; then
+    ckan_sysadmin="$fed_ckan_name"
+  fi
+  if [[ ${#fed_ckan_password} -ge 8 && "$cli_given" != *" ckan_password "* ]]; then
+    ckan_password="$fed_ckan_password"
+  fi
 
   [[ -n "$fed_org" ]]      && put ORGANIZATION "$fed_org"
   [[ -n "$fed_ep_name" ]]  && put EP_NAME "$fed_ep_name"
@@ -2504,6 +2585,11 @@ else
     ok "CKAN already installed and reachable at $saved_url — reusing its API key"
     ckan_site_url="$saved_url"
     ckan_api_key="$saved_key"
+    # The reused CKAN keeps the https port it was started on, not the free
+    # one proposed this run: SEARCH_CKAN_URL is built from it (issue #454).
+    reused_ssl_port="$(grep -E '^NGINX_SSLPORT_HOST=' "$ckan_dir/.env" 2>/dev/null \
+      | tail -n1 | cut -d= -f2- | tr -d '"' || true)"
+    [[ -z "$reused_ssl_port" ]] || ckan_ssl_port="$reused_ssl_port"
   else
     step "Installing CKAN"
 
@@ -2599,7 +2685,30 @@ else
   put CKAN_VERIFY_SSL "False"
   warn "CKAN_VERIFY_SSL=False: the CKAN installed here has a self-signed certificate, so the
        Endpoint does not verify it. Fine on a private network; see docs/configuration.md."
+  # The search engine reaches this CKAN over NetBird, through its nginx: the
+  # https port is the only one the CKAN stack publishes (its certificate is
+  # self-signed, as for the Endpoint itself).
+  if [[ -z "$search_ckan_url" && -n "${netbird_ip:-}" ]]; then
+    search_ckan_url="https://${netbird_ip}:${ckan_ssl_port}"
+  fi
   ckan_url="$ckan_site_url"
+fi
+
+# Catalog access for the NDP search engine (#451). The Endpoint hands the
+# Federation this CKAN's URL and API key with every metrics report, signed in
+# as its own client, so the search engine can list its private datasets for
+# its members. The configuration id names where; SEARCH_CKAN_URL is the CKAN
+# as the search engine reaches it.
+[[ -n "$config_id" ]] && put FEDERATION_CONFIG_ID "$config_id"
+if [[ "$backend" == "ckan" && -n "$search_ckan_url" ]]; then
+  put SEARCH_CKAN_URL "$search_ckan_url"
+  ok "The NDP search engine will reach this CKAN at $search_ckan_url"
+  warn "IMPORTANT: this CKAN's API key (an admin key) is handed to the NDP Federation
+       for the search engine, so it can list this Endpoint's private datasets for
+       its members. Whoever holds the search engine's client can change this catalog."
+elif [[ "$backend" == "ckan" ]]; then
+  info "SEARCH_CKAN_URL not set (no NetBird address): the NDP search engine will not"
+  info "list this CKAN's private datasets. Use --search-ckan-url to set it."
 fi
 
 # Access requests are stored in MongoDB, read through

@@ -48,6 +48,9 @@ People who install, configure and run an Endpoint.
   Keycloak decides them and how to grant them.
 - [upgrading-to-1.0.md](upgrading-to-1.0.md) — upgrading an Endpoint from
   0.34.x to 1.0.0, and what changes in who can do what.
+- [identity-provider-calls.md](identity-provider-calls.md) — every call
+  the Endpoint makes to Keycloak and the AAI API: what it sends, what it
+  reads back, and the Keycloak call that could replace each AAI one.
 - [compatibility-shims.md](compatibility-shims.md) — code that keeps this
   release working with older Federation and AAI versions, and when each
   piece can be removed.

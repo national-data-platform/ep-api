@@ -7,10 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-11-23
+## [1.4.0] - YYYY-MM-DD
 
 ### Removed
-- **Role decisions for Endpoint clients without gates** (#441). Releases 1.0.0 to 1.1.0 let a Keycloak client created by Federation 1.x, which has no `admin-area`/`editor-area`/`viewer-area` gates, decide from the user's realm roles and groups (`ndp_admin`, `group:<group>:<level>`, `GROUP_NAMES`, group membership), the compatibility shim of #433. That code is gone, for when every client has been adopted (the Federation's `batch_adopt_clients.py`): on a client without gates every request is refused with `403`, and the log says once that the client `has no permission gates` and has to be adopted (the AAI's `tools/adopt_client.py`). `api/services/auth_services/legacy_roles.py` and its tests are removed; `tests/test_client_without_gates.py` covers the new behavior. `docs/roles-and-permissions.md`, `docs/upgrading-to-1.0.md` and `docs/compatibility-shims.md` updated.
+- **Role decisions for Endpoint clients without gates** (#441). Releases 1.0.0 to 1.3.2 let a Keycloak client created by Federation 1.x, which has no `admin-area`/`editor-area`/`viewer-area` gates, decide from the user's realm roles and groups (`ndp_admin`, `group:<group>:<level>`, `GROUP_NAMES`, group membership), the compatibility shim of #433. That code is gone, for when every client has been adopted (the Federation's `batch_adopt_clients.py`): on a client without gates every request is refused with `403`, and the log says once that the client `has no permission gates` and has to be adopted (the AAI's `tools/adopt_client.py`). `api/services/auth_services/legacy_roles.py` and its tests are removed; `tests/test_client_without_gates.py` covers the new behavior. `docs/roles-and-permissions.md`, `docs/upgrading-to-1.0.md` and `docs/compatibility-shims.md` updated.
+
+## [1.3.2] - 2026-12-03
+
+### Fixed
+- **A reinstall keeps the right CKAN port in `SEARCH_CKAN_URL`** (#454). Re-running the installer reuses the CKAN it installed earlier, but proposes a free CKAN port, and the running CKAN already holds its own, so a different one is proposed (8444 instead of 8443). `SEARCH_CKAN_URL` was built from the proposed port, so the Federation was given a CKAN address on which nothing listens. When the CKAN is reused, its https port is now read from the CKAN checkout's `.env` (`NGINX_SSLPORT_HOST`). Endpoints affected get it on their next run of the installer, or by fixing `SEARCH_CKAN_URL` in `.env`.
+
+## [1.3.1] - 2026-12-02
+
+### Fixed
+- **The search engine is given a CKAN address that answers** (#451). The installer wrote `SEARCH_CKAN_URL` as `http://<NetBird IP>:<CKAN app port>`, but the CKAN stack it installs publishes only its nginx https port, so the search engine could not reach the CKAN (seen in a real install from the test portal). It is now `https://<NetBird IP>:<CKAN https port>`; the certificate is self-signed, so the search engine has to skip certificate checks, as the Endpoint does (`CKAN_VERIFY_SSL=False`). Endpoints installed with 1.3.0 get it on their next run of the installer, or by setting `SEARCH_CKAN_URL` in `.env`.
+
+## [1.3.0] - 2026-12-02
+
+### Added
+- **The Endpoint hands its CKAN to the NDP search engine** (#451). With every metrics report, public or not, it sends its CKAN URL and `CKAN_API_KEY` to the Federation (`PUT /ep/<FEDERATION_CONFIG_ID>/catalog-access`, Federation 2.3.0 or later), signed in as its own client (`OIDC_SERVICE_CLIENT_ID`). The search engine uses them to list the Endpoint's private datasets for its members. Not through the metrics, which are not authenticated. New settings `FEDERATION_CONFIG_ID` and `SEARCH_CKAN_URL`; nothing is sent while a setting is missing, and an older Federation is logged once. The key is never logged.
+- **The installer writes those settings** (#451): `FEDERATION_CONFIG_ID` with `--config-id`, and `SEARCH_CKAN_URL` as `http://<NetBird IP>:<CKAN app port>` for the CKAN it installs, or from the new `--search-ckan-url`. It warns that the key is handed over.
+- **IMPORTANT:** the key is an admin key of the Endpoint's CKAN; whoever holds the search engine's client, or reads the Federation's database, can change that catalog. Leave `SEARCH_CKAN_URL` empty to hand nothing over.
+
+## [1.2.0] - 2026-12-01
+
+### Changed
+- **CKAN is created with the admin username and password registered in the Federation** (#449). Registering from the installer with a CKAN it installs asks for them, with a prominent warning, and sends them to the Federation, which keeps them so they can be recovered later; a blank password is generated, and that one is sent. With `--config-id`, CKAN is created with the configuration's `ckan_name` and `ckan_password` unless `--ckan-sysadmin` or `--ckan-password` are given; a password shorter than CKAN's 8 characters is not used. **The password is stored in the Federation: never use one used anywhere else.**
+
+## [1.1.2] - 2026-12-01
+
+### Fixed
+- **The CKAN status check no longer writes the CKAN API key to the log** (#447). It logs only whether the key is set.
+
+## [1.1.1] - 2026-11-30
+
+### Fixed
+- **Interactive installs keep the yes/no options given on the command line** (#443). "Enable access requests?" always offered no, so `install.sh --access-requests` answered with Enter installed the Endpoint without access requests and without the MongoDB they need. The S3 questions did the same with `--s3`, `--s3-endpoint`, `--s3-access-key`, `--s3-secret-key` and `--s3-secure`. Each question now offers what its option, or the remembered settings, said.
+- **With the test Federation, the installer says where to get a test token** (#443). The access-token hint and the error for a rejected token named `https://nationaldataplatform.org/`, whose tokens the test Federation does not accept. With `--env test` (or the test Federation's URL) they name `https://ndp-test.sdsc.edu/`, which signs in with `idp-test.nationaldataplatform.org`.
 
 ## [1.1.0] - 2026-11-20
 

@@ -549,6 +549,33 @@ sets `NETBIRD_ENABLED=True` and `NETBIRD_IP` when it joins the machine: with
 0.34.57; see install/README.md); otherwise whoever runs the host's NetBird
 client.
 
+#### `FEDERATION_CONFIG_ID` / `SEARCH_CKAN_URL`
+*Optional · defaults: empty. Since 1.3.0.*
+Catalog access for the NDP search engine, which lists this Endpoint's private
+datasets for its members. With every metrics report (whatever `IS_PUBLIC`
+says), the Endpoint sends its CKAN URL and `CKAN_API_KEY` to
+`PUT <federation>/ep/<FEDERATION_CONFIG_ID>/catalog-access`, signed in as
+`OIDC_SERVICE_CLIENT_ID` (client credentials from the AAI API's
+`/client/login`). The Federation is the one `METRICS_ENDPOINT` names. Nothing
+is sent while either is empty, or without `CKAN_API_KEY`,
+`OIDC_SERVICE_CLIENT_ID` or `OIDC_SERVICE_CLIENT_SECRET`. A Federation older
+than 2.3.0 lacks the route; that is logged once and the Endpoint keeps
+working. The key is never logged.
+
+`SEARCH_CKAN_URL` is the CKAN as the search engine reaches it, over NetBird.
+**Where:** the installer writes `FEDERATION_CONFIG_ID` with `--config-id`, and
+`SEARCH_CKAN_URL` as `https://<NETBIRD_IP>:<CKAN https port>` for the CKAN it
+installs when the machine has a NetBird address, or from `--search-ckan-url`.
+That CKAN publishes only its https port, with a self-signed certificate, so
+the search engine has to skip certificate checks for it, as the Endpoint does
+(`CKAN_VERIFY_SSL=False`).
+
+> [!IMPORTANT]
+> `CKAN_API_KEY` is an **admin** key of this CKAN. Once handed over, whoever
+> holds the search engine's client, or reads the Federation's database, can
+> change this catalog, not only read it. Leave `SEARCH_CKAN_URL` empty to hand
+> nothing over.
+
 ---
 
 ## Pelican federation (external data access)

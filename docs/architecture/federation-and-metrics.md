@@ -450,6 +450,32 @@ sequenceDiagram
     Note over W,F: the other workers wait for the lock and<br/>only report if the leader stops
 ```
 
+### 2.6 Catalog access for the search engine
+
+Since 1.3.0 (#451, Federation 2.3.0). The NDP search engine lists the
+private datasets of each Endpoint's CKAN for the members of that Endpoint, over
+NetBird, with an API key of that CKAN. After each metrics report, public or
+not, the leader worker calls `send_catalog_access`
+(`api/tasks/catalog_access_task.py`):
+
+1. Skips, logging once which settings are missing, unless
+   `FEDERATION_CONFIG_ID`, `SEARCH_CKAN_URL`, `CKAN_API_KEY`,
+   `OIDC_SERVICE_CLIENT_ID`, `OIDC_SERVICE_CLIENT_SECRET` and
+   `METRICS_ENDPOINT` are all set.
+2. Gets a client-credentials token for `OIDC_SERVICE_CLIENT_ID` from
+   `<AAI>/client/login`.
+3. `PUT <federation>/ep/<FEDERATION_CONFIG_ID>/catalog-access` with
+   `{"ckan_url": SEARCH_CKAN_URL, "ckan_api_key": CKAN_API_KEY}` and that token.
+   `<federation>` is `METRICS_ENDPOINT` without `/metrics/`.
+
+`404` or `405` means a Federation older than 2.3.0: logged once as a warning.
+Any other failure is logged (once per kind) and never stops the metrics loop.
+The key is never logged. Not through the metrics: they are not authenticated
+(4.5), and the Federation drops a key sent there.
+
+The key is an **admin** key of the CKAN: whoever holds the search engine's
+client, or reads the Federation's database, can change the catalog.
+
 ## 3. Configuration variables
 
 Variables that affect registration, configuration bootstrap or metrics. Full
@@ -469,6 +495,7 @@ reference: [configuration.md](../configuration.md).
 | `S3_ENABLED` | `False` (`minio_settings.py:7`) | `True` | from the S3 prompt | report flag |
 | `PRE_CKAN_ENABLED`, `PRE_CKAN_URL`, `PRE_CKAN_API_KEY`, `PRE_CKAN_ORGANIZATION` | `ckan_settings.py:14-18` | `False`, empty | from the registration (`pre_ckan_url`, `pre_ckan_key`, `ep-<config-id>`) | staging catalog; report flag |
 | `OIDC_SERVICE_CLIENT_ID`, `OIDC_SERVICE_CLIENT_SECRET`, `AUTHZ_REALM` | empty, empty, `NDP` (`swagger_settings.py`) | empty, empty, `NDP` | from the registration's client, secret and realm | the client whose gates decide who may enter and write; `ndp_ep/<OIDC_SERVICE_CLIENT_ID>` is the group an approved access request grants, and the secret signs the Endpoint in to the AAI API to grant it |
+| `FEDERATION_CONFIG_ID`, `SEARCH_CKAN_URL` | empty (`swagger_settings.py`) | empty | `--config-id`; `https://<NETBIRD_IP>:<CKAN https port>` for an installed CKAN, or `--search-ckan-url` | catalog access for the search engine (section 2.6, since 1.3.0) |
 | `AFFINITIES_ENABLED`, `AFFINITIES_URL`, `AFFINITIES_EP_UUID` | `False`, empty (`affinities_settings.py:30-33`) | `False`, empty | always `AFFINITIES_ENABLED=False`; UUID never set | Affinities registration of datasets/services; the UUID also feeds the Pelican event client id fallback |
 
 Installer-only switches (not in `.env`): `--federation-url`, `--env prod|test`,

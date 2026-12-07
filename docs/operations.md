@@ -61,6 +61,8 @@ default host ports are 8443 (https), 81 (http) and 5000 (application).
 |---|---|
 | Endpoint configuration | `.env` in the repository root. Git-ignored. Every re-run of the installer saves the previous one as `.env.backup.<timestamp>` (mode 600) before overwriting it. |
 | Installer state | `.env.install-state` in the repository root, mode 600. Holds the CKAN API key, CKAN URL, sysadmin name and password the installer created, so a re-run reuses them instead of minting another token. |
+| CKAN admin username and password (copy) | The Federation, with the Endpoint's configuration (`ckan_name`, `ckan_password`), when they were given at registration. Read back only by an admin of the Endpoint (`GET /ep/{id}`), so it can be recovered later. **Never use a password used anywhere else.** |
+| CKAN URL and API key (copy, for the search engine) | The Federation, in its own `catalog_access` collection, sent by the Endpoint with every metrics report when `FEDERATION_CONFIG_ID` and `SEARCH_CKAN_URL` are set (since 1.3.0, Federation 2.3.0). Read back only by the search engine's clients (`GET /search/sources`). **An admin key of the CKAN.** |
 | MongoDB data | Docker volumes `mongodb_data` and `mongodb_config`. |
 | S3 objects | Docker volume `minio_data` (also mounted read-only into the Pelican origin). |
 | Kafka | Docker volumes `kafka_data`, `zookeeper_data`, `zookeeper_log`. |
