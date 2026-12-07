@@ -8,6 +8,7 @@ from api.config import catalog_settings, ckan_settings
 from api.repositories import CKANRepository
 from api.services import dataset_services
 from api.services.auth_services import ep_editor_gate
+from api.services.dataset_services.preckan_sync import sync_with_preckan
 
 router = APIRouter()
 
@@ -78,6 +79,8 @@ async def delete_resource_from_dataset(
             repository = CKANRepository(ckan_settings.pre_ckan)
 
         dataset_services.delete_resource(resource_id=resource_id, repository=repository)
+        # The pending PRE-CKAN submission follows (non-blocking; #457)
+        sync_with_preckan(dataset_id, server)
         return {"message": f"Resource '{resource_id}' deleted successfully"}
 
     except Exception as e:

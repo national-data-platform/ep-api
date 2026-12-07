@@ -63,7 +63,7 @@ sequenceDiagram
         EP-->>User: 403 / 400 / 502
     end
     Pre-->>EP: dataset id
-    EP->>Local: mark the local copy "status: submitted"
+    EP->>Local: mark the local copy "status: submitted"<br/>and store the staging id as "ndp_preckan_id"
     Note over EP,Local: A failure here is logged and swallowed:<br/>it must not undo the copy already created
     EP->>Pre: resource_create, once per resource
     Note over EP,Pre: A resource that fails is logged and skipped
@@ -79,6 +79,36 @@ sequenceDiagram
     Note over EP,Global: There is no route that writes here. Datasets reach<br/>the platform by being reviewed in staging, not by<br/>being pushed from an Endpoint
     end
 ```
+
+## After publishing: the submission follows the dataset
+
+The local dataset keeps the id of its staging copy in the `ndp_preckan_id`
+extra, and every later change made to the local catalog follows it there
+(issue #457). The rule is the one used for Affinities: the submission
+follows the dataset.
+
+| Local change | Staging copy still waiting for review | Staging copy already reviewed |
+|---|---|---|
+| `PUT`/`PATCH` of the dataset (`/dataset`, `/url`, `/s3`, `/kafka`, `/services`) | Replaced with the current metadata and resources (`package_update`). It keeps its staging name, which can differ from the local one after a rename, its organization, and `status: submitted` | Left alone. The local `status` extra becomes `approved` or `rejected` |
+| `PATCH` or `DELETE` of one of its resources | Same: the resources are replaced with the current list | Same |
+| `DELETE` of the dataset, or of its organization with `cascade` | Withdrawn: soft-deleted (`package_delete`), so it can no longer be approved | Left alone |
+
+How the review shows up: the NDP catalog plugin approves a submission by
+creating a **new** dataset in production, then marks the staging copy
+`approval_status: approved` and deletes it; a rejection marks it `rejected`
+and deletes it. A copy that is no longer active is therefore no longer the
+Endpoint's to change.
+
+**Not covered:** the production copy. It has a new id and is changed only
+through the plugin's `/ndp/update_my_approved_package`, which needs a user's
+Keycloak token. Changing or deleting an approved dataset in production from
+the Endpoint needs a change in the plugin.
+
+None of this fails the request. A problem reaching the staging catalog is
+logged and the local change stands. Datasets published before this existed
+have no `ndp_preckan_id`, and are not followed until they are published again.
+Writes made with `?server=pre_ckan` are not followed: they already are the
+staging copy.
 
 ## Writing straight to the staging catalog
 
