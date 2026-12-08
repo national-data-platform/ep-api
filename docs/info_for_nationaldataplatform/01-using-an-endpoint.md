@@ -19,15 +19,14 @@ to it after that is decided on the platform, not on the Endpoint.
 ## Signing in
 
 The Endpoint reuses **your existing NDP account**; there is no separate
-Endpoint account. The sign-in screen offers two ways in:
-
-- **Paste your NDP access token**, copied from the user section of
-  [nationaldataplatform.org](https://nationaldataplatform.org/).
-- **Username and password** of your NDP account.
+Endpoint account. On the sign-in screen, **paste your NDP access token**,
+copied from the user section of
+[nationaldataplatform.org](https://nationaldataplatform.org/). The screen
+does not take a username and password.
 
 An Endpoint whose operator configured identity-provider sign-in (OIDC) also
 shows a button that sends you to the identity provider's login page. The
-installer leaves this off, so most Endpoints show only the two options above.
+installer leaves this off, so most Endpoints show only the token field.
 
 Whichever you use, the Endpoint checks the token with the NDP authentication
 service and reads your groups and roles from it (see

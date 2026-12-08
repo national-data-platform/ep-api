@@ -248,7 +248,7 @@ guarded route answers 403.
 
 | Routes | Requirement |
 |---|---|
-| `GET`/`POST /search`, `GET /organization`, `GET /resource/{id}`, `GET /resources/search`, `/services/redirect/...`, `/health`, `/ready`, `POST /user/login`, `POST /token`, `POST /user/oidc/token`, `/docs` | none |
+| `GET`/`POST /search`, `GET /organization`, `GET /resource/{id}`, `GET /resources/search`, `/services/redirect/...`, `/health`, `/ready`, `POST /user/oidc/token`, `/docs` | none |
 | `/status/`, `/status/version`, `/status/metrics`, `/status/jupyter`, `/status/kafka-details`, `POST /user/access-requests` | any valid token |
 | `GET /user/info` | valid token, plus `viewer-area` when `OIDC_SERVICE_CLIENT_ID` is set (the entry check) |
 | `GET /pelican/*` | viewer (`viewer-area`) |

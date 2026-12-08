@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-08
+
+### Removed
+- **Username and password sign-in** (#459). NDP users sign in through CILogon and have no password of their own, and the AAI removed `<KEYCLOAK_URL>/api/user/login`, which the Endpoint forwarded credentials to, so password sign-in could no longer sign anyone in.
+  - **API:** `POST /user/login` and its form-encoded alias `POST /token` are removed and now answer 404. Clients that sign in with a username and password, such as `ndp-ep`'s `APIClient(username=..., password=...)`, must pass an access token instead. `POST /user/oidc/token` is unchanged.
+  - **UI:** the login screen offers the access-token field, plus the identity-provider button where `OIDC_ENABLED` is set. The username/password form, the unused `LoginModal` component and `authAPI.login` are removed.
+
 ## [1.4.0] - 2026-12-07
 
 ### Added

@@ -179,7 +179,7 @@ A URL you enter without a scheme gets `https://` added automatically.
 
 - The UI is at `http://<host>:<port>/ui/` (the installer prints the exact URL).
 - Sign in with your access token — copy it from your user panel on the
-  platform — or with your username and password.
+  platform.
 - As the Endpoint's administrator you'll see the management areas (datasets,
   services, organizations, access requests).
 - Each run of the installer is recorded in `install.log` next to the

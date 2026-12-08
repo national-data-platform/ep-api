@@ -25,21 +25,6 @@ class TokenData(BaseModel):
     )
 
 
-class UserLoginRequest(BaseModel):
-    username: str = Field(
-        ...,
-        min_length=1,
-        description="The username for authentication.",
-        json_schema_extra={"example": "john.doe"},
-    )
-    password: str = Field(
-        ...,
-        min_length=1,
-        description="The password for authentication.",
-        json_schema_extra={"example": "s3cret"},
-    )
-
-
 class OidcCodeExchangeRequest(BaseModel):
     code: str = Field(
         ...,

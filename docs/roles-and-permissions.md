@@ -237,9 +237,7 @@ a deprecated alias for `viewer`.
 
 ```bash
 AAI=https://idp.nationaldataplatform.org/api   # <KEYCLOAK_URL>/api
-TOKEN=$(curl -s -X POST "$AAI/user/login" \
-  -H 'Content-Type: application/json' \
-  -d '{"username":"<admin>","password":"<pass>"}' | jq -r .access_token)
+TOKEN='<your access token>'   # from your user section on nationaldataplatform.org
 
 # the Endpoint's own client vouches for the call (not needed as ndp_admin)
 CLIENT_TOKEN=$(curl -s -X POST "$AAI/client/login" \
