@@ -2,11 +2,10 @@
  * OpenID Connect (Authorization Code) sign-in against the identity provider
  * realm.
  *
- * This is an additional way into the UI, alongside the access-token and
- * username/password forms. It exists because users who authenticate through
- * a federated provider configured in the realm (CILogon, EarthScope, ORCID)
- * have no password in the realm itself, so the credentials form cannot work
- * for them and pasting a token by hand is their only alternative.
+ * This is an additional way into the UI, alongside the access-token form,
+ * which is otherwise the only one. There is no username/password form: NDP
+ * users sign in through CILogon and have no password of their own. Without
+ * this, they have to find their token on the platform and paste it by hand.
  *
  * It signs in with the Endpoint's own confidential client
  * (OIDC_SERVICE_CLIENT_ID), whose secret stays on the server: the browser

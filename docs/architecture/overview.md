@@ -275,10 +275,6 @@ The user payload is passed through as returned by the AAI (`roles`, `groups`,
 authorization. The Endpoint keeps no session; every authenticated request
 calls the AAI again.
 
-Username/password sign-in (`POST /user/login`, and the form-encoded
-`POST /token` alias) is proxied to `<KEYCLOAK_URL>/api/user/login`
-by [`user_login.py`](../../api/services/auth_services/user_login.py).
-
 ### Authorization
 
 Keycloak decides. `ep_access_gate` in
@@ -344,7 +340,7 @@ read at import time. Changing a switch needs a restart.
 | `resource_routes` | `local_catalog_enabled` | `GET`/`PATCH /resource/{id}`, `GET /resources/search` |
 | `redirect_routes` | always | `/services/redirect/{name}[/{path}]` — reverse proxy to a registered service; methods GET/POST/PUT/PATCH/DELETE |
 | `status_routes` (prefix `/status`) | always | `GET /status/`, `/status/metrics`, `/status/version`, `/status/kafka-details`; plus `/status/jupyter` if `USE_JUPYTERLAB`, `/status/rexec` if `REXEC_CONNECTION` |
-| `user_routes` | always | `GET /user/info`, `POST /user/login`, `POST /token`, `/user/access-requests[...]` |
+| `user_routes` | always | `GET /user/info`, `POST /user/oidc/token`, `/user/access-requests[...]` |
 | `minio_routes` | `S3_ENABLED` | `/s3/buckets/…`, `/s3/objects/…` |
 | `pelican_routes` (prefix `/pelican`) | `PELICAN_ENABLED` (read with `os.getenv`) | `federations`, `browse`, `info`, `download`, `read`, `subscribe`, `subscriptions`, `import-metadata` |
 
@@ -476,7 +472,7 @@ Routes are thin; the logic is in [`api/services/`](../../api/services/):
 
 | Package | Responsibility |
 |---|---|
-| `auth_services` | `get_current_user`, the authorization dependencies, username/password login, and `aai_client` (the AAI calls used to grant access requests) |
+| `auth_services` | `get_current_user`, the authorization dependencies, redeeming the identity provider's sign-in code, and `aai_client` (the AAI calls used to grant access requests) |
 | `access_request_services` | The access-request workflow (create, list, approve via the AAI, reject) |
 | `dataset_services` | General datasets (create/update/patch, reserved extras, auto-rename on duplicate names), resource get/patch/delete/search, dataset delete, publish to Pre-CKAN |
 | `datasource_services` | Search: `search_datasets_by_terms` (`GET /search`) and `search_datasource` (`POST /search`), plus the generic `add_datasource` |
@@ -520,7 +516,7 @@ Every worker, leader or not, also tests the S3 connection at startup when
 
 | Integration | Switch | Code | What the Endpoint does |
 |---|---|---|---|
-| AAI | always | `auth_services/get_current_user.py`, `user_login.py`, `aai_client.py` | Says who every token belongs to; proxies username/password login; on access-request approval calls `POST /group/add-user` with the approving admin's token, on the Endpoint's group `ndp_ep/<OIDC_SERVICE_CLIENT_ID>`. All under `<KEYCLOAK_URL>/api`. |
+| AAI | always | `auth_services/get_current_user.py`, `aai_client.py` | Says who every token belongs to; on access-request approval calls `POST /group/add-user` with the approving admin's token, on the Endpoint's group `ndp_ep/<OIDC_SERVICE_CLIENT_ID>`. All under `<KEYCLOAK_URL>/api`. |
 | Federation | `IS_PUBLIC` | `tasks/metrics_task.py` | Posts the periodic metrics report. Registration happens in the installer, not in the API. |
 | Affinities | `AFFINITIES_ENABLED` + `AFFINITIES_URL` + `AFFINITIES_EP_UUID` | `affinities_services/affinities_client.py` | After `POST /dataset` and `POST /services` (for `server=local` and `server=pre_ckan`), registers the record, links it to this Endpoint, creates an affinity triple, and stores the returned UUID as the `ndp_affinity_uuid` extra. Failures are logged and never fail the request. `/ready` reports whether Affinities knows `AFFINITIES_EP_UUID`. See [../affinities-integration.md](../affinities-integration.md). |
 | Pelican | `PELICAN_ENABLED` | `routes/pelican_routes.py`, `repositories/pelican_repository.py`, `pelican_services/` | Browses and reads federations (OSDF by default, or `PELICAN_FEDERATION_URL`), streams downloads, imports a Pelican object as a resource of a local dataset, and relays file events from the event server. |
