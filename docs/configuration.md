@@ -133,8 +133,7 @@ The identity provider's host. The EP derives the two URLs it needs from it:
 
 - `<KEYCLOAK_URL>/api`, the **AAI API**: every authenticated request sends
   `POST <KEYCLOAK_URL>/api/information` with `{"token": "<token>"}` to read
-  who the user is (`sub`, `username`); username/password login is proxied
-  to `/api/user/login`, and access-request approval calls
+  who the user is (`sub`, `username`), and access-request approval calls
   `/api/client/login` and `/api/group/add-user` (see
   [roles-and-permissions.md](roles-and-permissions.md#4-aai-api-for-group-management)).
   On routes that need a tier, Keycloak's decision
@@ -209,17 +208,13 @@ gives `OIDC_SERVICE_CLIENT_ID=ep-<config-id>`, and the log asks to set it.
 
 ## Identity provider sign-in (optional, off by default)
 
-By default the UI login screen offers two ways in: paste an access token, or
-type a username and password. Both assume the user holds a credential that
-lives in the realm itself.
+By default the UI login screen offers one way in: paste an access token. It
+has no username/password form: NDP users sign in through **CILogon**
+(institutional credentials) and have no password of their own. So every user
+has to sign in on the platform's own site, find their access token and paste
+it by hand.
 
-Users who arrive through a **federated provider** configured on the realm —
-CILogon (institutional credentials), EarthScope, ORCID — do not. They have no
-password in the realm, so the username/password form cannot work for them, and
-their only route in is to sign in on the platform's own site, find their access
-token and paste it by hand.
-
-Turning this on adds a **third** button that sends the user to the identity
+Turning this on adds a button that sends the user to the identity
 provider's own login page, where those providers appear. It uses the OAuth
 Authorization Code flow with the Endpoint's own client, the confidential
 client a Federation registration creates,

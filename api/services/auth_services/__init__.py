@@ -11,7 +11,4 @@ from .aai_client import (  # noqa: F401
 )
 from .get_current_user import get_current_user, security  # noqa: F401
 
-from .user_login import (  # noqa: F401
-    authenticate_with_credentials,
-    exchange_authorization_code,
-)
+from .user_login import exchange_authorization_code  # noqa: F401

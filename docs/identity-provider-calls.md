@@ -1,7 +1,7 @@
 # Calls to the identity provider
 
-Every call the Endpoint makes to the identity provider, in one list. Seven
-calls in all: three are plain Keycloak (OpenID Connect and UMA), four go to
+Every call the Endpoint makes to the identity provider, in one list. Six
+calls in all: three are plain Keycloak (OpenID Connect and UMA), three go to
 the NDP AAI API. For each one: what triggers it, what is sent, what comes
 back, which fields the Endpoint reads, and how the answer becomes the
 Endpoint's own status code. The last section lists, for each AAI call, the
@@ -27,11 +27,10 @@ the AAI group calls.
 | - | ---- | ---- | ---- | ---- |
 | 1 | `POST <AAI>/information` | AAI | Every request with a bearer token | [`get_current_user.py`](../api/services/auth_services/get_current_user.py) |
 | 2 | `POST <token endpoint>` (UMA, `response_mode=decision`) | Keycloak | Every route that needs a tier | [`ep_access_gate.py`](../api/services/auth_services/ep_access_gate.py) |
-| 3 | `POST <AAI>/user/login` | AAI | `POST /user/login` and `POST /token` (username and password) | [`user_login.py`](../api/services/auth_services/user_login.py) |
-| 4 | Browser to `<realm>/protocol/openid-connect/auth` | Keycloak | "Sign in through NDP" | [`ui/src/services/oidc.js`](../ui/src/services/oidc.js) |
-| 5 | `POST <token endpoint>` (`authorization_code`) | Keycloak | `POST /user/oidc/token`, after 4 | [`user_login.py`](../api/services/auth_services/user_login.py) |
-| 6 | `POST <AAI>/client/login` | AAI | Approving an access request | [`aai_client.py`](../api/services/auth_services/aai_client.py) |
-| 7 | `POST <AAI>/group/add-user` | AAI | Approving an access request, after 6 | [`aai_client.py`](../api/services/auth_services/aai_client.py) |
+| 3 | Browser to `<realm>/protocol/openid-connect/auth` | Keycloak | "Sign in through NDP" | [`ui/src/services/oidc.js`](../ui/src/services/oidc.js) |
+| 4 | `POST <token endpoint>` (`authorization_code`) | Keycloak | `POST /user/oidc/token`, after 3 | [`user_login.py`](../api/services/auth_services/user_login.py) |
+| 5 | `POST <AAI>/client/login` | AAI | Approving an access request | [`aai_client.py`](../api/services/auth_services/aai_client.py) |
+| 6 | `POST <AAI>/group/add-user` | AAI | Approving an access request, after 5 | [`aai_client.py`](../api/services/auth_services/aai_client.py) |
 
 `aai_client.py` also has `list_group_members` (`GET <AAI>/group/members`),
 but no route calls it; only its tests do.
@@ -105,30 +104,7 @@ grant_type=urn:ietf:params:oauth:grant-type:uma-ticket
 
 This is standard Keycloak Authorization Services; no AAI involved.
 
-## 3. Username and password sign-in, `POST <AAI>/user/login`
-
-Sent by `POST /user/login` (JSON) and its alias `POST /token` (form), for
-users who sign in with a password instead of the identity provider's page.
-
-```http
-POST <KEYCLOAK_URL>/api/user/login
-Content-Type: application/json
-
-{"username": "<username>", "password": "<password>"}
-```
-
-**Answer read:** a 200 JSON object with `access_token` (required); the
-Endpoint returns the whole object to the caller, which typically also has
-`token_type`, `roles` and `groups`.
-
-| AAI answer | Endpoint answers |
-| ---------- | ---------------- |
-| 200 with `access_token` | 200, the AAI's object |
-| 200 without `access_token`, or not JSON | 502 |
-| 400, 401, 403 | 401, with the AAI's `error` or `detail` when given |
-| Anything else, unreachable | 502 |
-
-## 4. Sign-in page, browser to `<realm>/protocol/openid-connect/auth`
+## 3. Sign-in page, browser to `<realm>/protocol/openid-connect/auth`
 
 "Sign in through NDP" in the UI (only with `OIDC_ENABLED=True`) sends the
 browser to Keycloak's authorization endpoint, as a standard OpenID Connect
@@ -142,10 +118,10 @@ authorization-code request: `client_id=<OIDC_SERVICE_CLIENT_ID>`,
 The Endpoint's API makes no call here. Which login methods the page offers
 (CILogon, Globus, "Staff") is the realm's configuration.
 
-## 5. Redeem the sign-in code, `POST <token endpoint>`, `authorization_code`
+## 4. Redeem the sign-in code, `POST <token endpoint>`, `authorization_code`
 
 Sent by `POST /user/oidc/token`, which the UI calls with the `code` from
-call 4 (and the PKCE verifier, when there is one). The client is
+call 3 (and the PKCE verifier, when there is one). The client is
 confidential, so the code is redeemed by the API, which holds the secret.
 
 ```http
@@ -171,9 +147,9 @@ back to the browser; the refresh token is dropped.
 | Anything else, unreachable | 502 |
 | Sign-in not set up (`OIDC_ENABLED`, redirect URI, client id or secret missing) | 503, without calling Keycloak |
 
-## 6. The Endpoint's own token, `POST <AAI>/client/login`
+## 5. The Endpoint's own token, `POST <AAI>/client/login`
 
-Sent when an admin approves an access request, to prove to the AAI (call 7)
+Sent when an admin approves an access request, to prove to the AAI (call 6)
 which app is calling. Skipped when `OIDC_SERVICE_CLIENT_SECRET` is empty
 (Endpoints installed before the service client; compatibility shim).
 
@@ -188,18 +164,18 @@ Content-Type: application/json
 
 | AAI answer | Endpoint answers |
 | ---------- | ---------------- |
-| 200 with `access_token` | Uses it in call 7 |
+| 200 with `access_token` | Uses it in call 6 |
 | 400, 401 | 503, naming `OIDC_SERVICE_CLIENT_ID` and `OIDC_SERVICE_CLIENT_SECRET` |
 | Anything else, unreachable | 502 |
 
-## 7. Grant access, `POST <AAI>/group/add-user`
+## 6. Grant access, `POST <AAI>/group/add-user`
 
-Sent when an admin approves an access request, after call 6.
+Sent when an admin approves an access request, after call 5.
 
 ```http
 POST <KEYCLOAK_URL>/api/group/add-user
 Authorization: Bearer <the approving admin's access token>
-X-Client-Assertion: Bearer <token from call 6>
+X-Client-Assertion: Bearer <token from call 5>
 Content-Type: application/json
 
 {"groupName": "ndp_ep/<OIDC_SERVICE_CLIENT_ID>",
@@ -207,7 +183,7 @@ Content-Type: application/json
  "role": "viewer|editor|admin"}
 ```
 
-`X-Client-Assertion` is left out when call 6 was skipped. The requested
+`X-Client-Assertion` is left out when call 5 was skipped. The requested
 tier `writer` is sent as `editor`. The AAI adds the user to the group,
 assigns the realm role `group:<group>:<role>` and puts the user in the
 level's subgroup (`<group>/viewers`, `/editors`, `/admins`), which the gates
@@ -230,13 +206,12 @@ caller as is.
 
 ## Replacing the AAI calls with Keycloak
 
-Calls 2, 4 and 5 are plain Keycloak and work against any Keycloak realm.
+Calls 2, 3 and 4 are plain Keycloak and work against any Keycloak realm.
 The AAI calls are thin layers over Keycloak; the standard Keycloak call
 that does the same job for each:
 
 | AAI call | Keycloak equivalent | What changes |
 | -------- | ------------------- | ------------ |
 | 1. `/information` | `GET <realm>/protocol/openid-connect/userinfo` with the user's bearer token | Returns `sub`, `preferred_username` and `email` by default. `roles` and `groups` only with protocol mappers on the client scope; the Endpoint needs them only for the compatibility shim. A rejected token is a 401. |
-| 3. `/user/login` | `POST <token endpoint>` with `grant_type=password`, `client_id`, `username`, `password` | Needs a client with "Direct access grants" enabled. The answer has `access_token` but no `roles`/`groups`. |
-| 6. `/client/login` | `POST <token endpoint>` with `grant_type=client_credentials`, `client_id`, `client_secret` | Same token; the Endpoint's client needs "Service accounts" enabled. |
-| 7. `/group/add-user` | Keycloak Admin REST API: `PUT /admin/realms/<realm>/users/<user id>/groups/<group id>` for the level's subgroup, and `POST /admin/realms/<realm>/users/<user id>/role-mappings/realm` for the realm role | The admin REST API needs a caller with realm-management rights, and it does not check that the approving admin is an admin of that group, nor which app is calling. The AAI exists to make those two checks; replacing it means doing them somewhere else. |
+| 5. `/client/login` | `POST <token endpoint>` with `grant_type=client_credentials`, `client_id`, `client_secret` | Same token; the Endpoint's client needs "Service accounts" enabled. |
+| 6. `/group/add-user` | Keycloak Admin REST API: `PUT /admin/realms/<realm>/users/<user id>/groups/<group id>` for the level's subgroup, and `POST /admin/realms/<realm>/users/<user id>/role-mappings/realm` for the realm role | The admin REST API needs a caller with realm-management rights, and it does not check that the approving admin is an admin of that group, nor which app is calling. The AAI exists to make those two checks; replacing it means doing them somewhere else. |

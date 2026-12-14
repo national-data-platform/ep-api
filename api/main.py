@@ -194,8 +194,8 @@ mcp.mount_http()
 
 def custom_openapi():
     """
-    Customize the OpenAPI schema to support both username/password
-    and token-based authentication, and propagate ROOT_PATH to Swagger UI.
+    Customize the OpenAPI schema for bearer-token authentication, and
+    propagate ROOT_PATH to Swagger UI.
     """
     if app.openapi_schema:
         return app.openapi_schema
@@ -211,7 +211,7 @@ def custom_openapi():
     if swagger_settings.root_path:
         openapi_schema["servers"] = [{"url": swagger_settings.root_path}]
 
-    # Define security schemes for OAuth2 Password and Bearer Token
+    # Define the Bearer Token security scheme
     openapi_schema["components"]["securitySchemes"] = {
         "BearerAuth": {
             "type": "http",
@@ -220,7 +220,7 @@ def custom_openapi():
         },
     }
 
-    # Apply both security schemes globally to all endpoints
+    # Apply it globally to all endpoints
     for path in openapi_schema["paths"].values():
         for method in path.values():
             method["security"] = [
