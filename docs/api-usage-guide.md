@@ -345,9 +345,10 @@ the content is 400, and any other failure there is 502. The full flow is in
 
 The local dataset records the staging id in the `ndp_preckan_id` extra. Until
 the submission is reviewed, later local updates replace it with the current
-metadata and resources, and deleting the local dataset withdraws it; once it is
-reviewed, the local `status` extra shows `approved` or `rejected`. See "After
-publishing" in the same document.
+metadata and resources, and deleting the local dataset withdraws it. Once it is
+reviewed, the local `status` extra shows `approved` or `rejected`. Once it is
+approved, updates and deletes go on to the production copy, where the catalog
+plugin supports it. See "After publishing" in the same document.
 
 ---
 
