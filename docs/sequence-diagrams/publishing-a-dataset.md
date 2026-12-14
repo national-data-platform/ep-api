@@ -87,22 +87,31 @@ extra, and every later change made to the local catalog follows it there
 (issue #457). The rule is the one used for Affinities: the submission
 follows the dataset.
 
-| Local change | Staging copy still waiting for review | Staging copy already reviewed |
-|---|---|---|
-| `PUT`/`PATCH` of the dataset (`/dataset`, `/url`, `/s3`, `/kafka`, `/services`) | Replaced with the current metadata and resources (`package_update`). It keeps its staging name, which can differ from the local one after a rename, its organization, and `status: submitted` | Left alone. The local `status` extra becomes `approved` or `rejected` |
-| `PATCH` or `DELETE` of one of its resources | Same: the resources are replaced with the current list | Same |
-| `DELETE` of the dataset, or of its organization with `cascade` | Withdrawn: soft-deleted (`package_delete`), so it can no longer be approved | Left alone |
+| Local change | Staging copy still waiting for review | Staging copy approved, with `approved_package_id` | Staging copy rejected, or approved without `approved_package_id` |
+|---|---|---|---|
+| `PUT`/`PATCH` of the dataset (`/dataset`, `/url`, `/s3`, `/kafka`, `/services`) | Replaced with the current metadata and resources (`package_update`). It keeps its staging name, which can differ from the local one after a rename, its organization, and `status: submitted` | The production copy gets the current metadata and resources, through the plugin's `POST /ndp/ep_update_approved_package`. It keeps its production name, organization and creator. The local `status` extra becomes `approved` | Left alone. The local `status` extra becomes `approved` or `rejected` |
+| `PATCH` or `DELETE` of one of its resources | Same: the resources are replaced with the current list | Same | Same |
+| `DELETE` of the dataset, or of its organization with `cascade` | Withdrawn: soft-deleted (`package_delete`), so it can no longer be approved | The production copy is soft-deleted, through `POST /ndp/ep_delete_approved_package` | Left alone |
 
 How the review shows up: the NDP catalog plugin approves a submission by
-creating a **new** dataset in production, then marks the staging copy
-`approval_status: approved` and deletes it; a rejection marks it `rejected`
+creating a **new** dataset in production. Then it marks the staging copy
+`approval_status: approved` and deletes it. A rejection marks it `rejected`
 and deletes it. A copy that is no longer active is therefore no longer the
 Endpoint's to change.
 
-**Not covered:** the production copy. It has a new id and is changed only
-through the plugin's `/ndp/update_my_approved_package`, which needs a user's
-Keycloak token. Changing or deleting an approved dataset in production from
-the Endpoint needs a change in the plugin.
+The production copy has a new id. A plugin with
+national-data-platform/ckanext-ndpcatalogadditions#6 also stores that id on
+the staging copy, in the `approved_package_id` extra, and has two routes for
+the Endpoint: `/ndp/ep_update_approved_package` and
+`/ndp/ep_delete_approved_package`. Both take the Endpoint's staging key as is
+in `Authorization`, and act only on datasets of the Endpoint's own production
+organization (issue #460).
+
+A copy approved by a plugin without that change has no `approved_package_id`,
+so production is left as it is. The same happens when a route answers with an
+error: a CKAN without the routes answers 404 or 405, and a key that is not a
+per-Endpoint key (from before ckanext-ndpcatalogadditions#4) gets 403. The
+answer is logged. See [compatibility-shims.md](../compatibility-shims.md).
 
 None of this fails the request. A problem reaching the staging catalog is
 logged and the local change stands. Datasets published before this existed

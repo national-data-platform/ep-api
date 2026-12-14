@@ -9,6 +9,7 @@ import pytest
 
 from api.services.dataset_services import preckan_sync
 from api.services.dataset_services.preckan_sync import (
+    APPROVED_ID_EXTRA,
     sync_with_preckan,
     withdraw_from_preckan,
 )
@@ -80,7 +81,169 @@ def env():
         catalog.local_catalog = local
         ckan.pre_ckan_enabled = True
         ckan.pre_ckan_organization = "ep-org"
+        ckan.pre_ckan_url = "https://staging.example.org/catalog2/"
+        ckan.pre_ckan_api_key = "staging-key"
+        ckan.pre_ckan_verify_ssl = False
         yield local, preckan
+
+
+def _approved_copy(production_id="prod-id"):
+    extras = [{"key": "approval_status", "value": "approved"}]
+    if production_id:
+        extras.append({"key": APPROVED_ID_EXTRA, "value": production_id})
+    return _copy(state="deleted", extras=extras)
+
+
+@pytest.fixture
+def production():
+    """The plugin's Endpoint routes on PRE-CKAN (ckanext-ndpcatalogadditions#6)."""
+    with patch(f"{MODULE}.requests.post") as post:
+        post.return_value = MagicMock(status_code=200, text="{}")
+        yield post
+
+
+@pytest.fixture
+def no_local_write():
+    with patch(
+        "api.services.dataset_services.general_dataset.patch_general_dataset"
+    ) as patch_local:
+        yield patch_local
+
+
+class TestApprovedDatasetsFollowInProduction:
+    """#460: once approved, changes and deletes go to the production copy."""
+
+    def test_update_goes_to_the_production_copy(self, env, production, no_local_write):
+        local, preckan = env
+        local.package_show.return_value = _local_dataset()
+        preckan.package_show.return_value = _approved_copy()
+
+        sync_with_preckan("my-dataset")
+
+        preckan.package_update.assert_not_called()
+        production.assert_called_once()
+        url = production.call_args.args[0]
+        kwargs = production.call_args.kwargs
+        assert (
+            url == "https://staging.example.org/catalog2/ndp/ep_update_approved_package"
+        )
+        assert kwargs["headers"] == {"Authorization": "staging-key"}
+        assert kwargs["verify"] is False
+        sent = kwargs["json"]
+        assert sent["id"] == "prod-id"
+        assert sent["title"] == "My Dataset v2"
+        assert sent["notes"] == "changed notes"
+        assert sent["resources"] == [
+            {
+                "name": "data.csv",
+                "url": "http://example.org/data.csv",
+                "format": "CSV",
+            }
+        ]
+        assert all(e["key"] != PRECKAN_ID_EXTRA for e in sent["extras"])
+        # The outcome is still recorded locally
+        no_local_write.assert_called_once_with(
+            dataset_id="local-id", extras={"status": "approved"}, repository=local
+        )
+
+    def test_approved_copy_without_production_id_is_not_sent(
+        self, env, production, no_local_write
+    ):
+        # A plugin from before ckanext-ndpcatalogadditions#6: as in 1.4.0
+        local, preckan = env
+        local.package_show.return_value = _local_dataset()
+        preckan.package_show.return_value = _approved_copy(production_id=None)
+
+        sync_with_preckan("my-dataset")
+
+        production.assert_not_called()
+        no_local_write.assert_called_once()
+
+    def test_rejected_copy_is_not_sent(self, env, production, no_local_write):
+        local, preckan = env
+        local.package_show.return_value = _local_dataset()
+        preckan.package_show.return_value = _copy(
+            state="deleted",
+            extras=[
+                {"key": "approval_status", "value": "rejected"},
+                {"key": APPROVED_ID_EXTRA, "value": "prod-id"},
+            ],
+        )
+
+        sync_with_preckan("my-dataset")
+
+        production.assert_not_called()
+
+    @pytest.mark.parametrize("status", [403, 404, 405, 500])
+    def test_plugin_refusing_the_update_does_not_fail(
+        self, env, production, no_local_write, status
+    ):
+        # 404/405: plugin without the route; 403: key that is not an Endpoint key
+        local, preckan = env
+        local.package_show.return_value = _local_dataset()
+        preckan.package_show.return_value = _approved_copy()
+        production.return_value = MagicMock(status_code=status, text="<html>")
+
+        sync_with_preckan("my-dataset")  # no exception
+
+        production.assert_called_once()
+
+    def test_unreachable_plugin_does_not_fail(self, env, production, no_local_write):
+        local, preckan = env
+        local.package_show.return_value = _local_dataset()
+        preckan.package_show.return_value = _approved_copy()
+        production.side_effect = Exception("connection refused")
+
+        sync_with_preckan("my-dataset")  # no exception
+
+    def test_writes_to_preckan_directly_are_not_followed(self, env, production):
+        sync_with_preckan("my-dataset", "pre_ckan")
+
+        production.assert_not_called()
+
+    def test_delete_goes_to_the_production_copy(self, env, production):
+        _, preckan = env
+        preckan.package_show.return_value = _approved_copy()
+
+        withdraw_from_preckan(_local_dataset())
+
+        preckan.ckan.action.package_delete.assert_not_called()
+        production.assert_called_once()
+        assert (
+            production.call_args.args[0]
+            == "https://staging.example.org/catalog2/ndp/ep_delete_approved_package"
+        )
+        assert production.call_args.kwargs["json"] == {"id": "prod-id"}
+        assert production.call_args.kwargs["headers"] == {
+            "Authorization": "staging-key"
+        }
+
+    def test_delete_without_production_id_is_not_sent(self, env, production):
+        _, preckan = env
+        preckan.package_show.return_value = _approved_copy(production_id=None)
+
+        withdraw_from_preckan(_local_dataset())
+
+        production.assert_not_called()
+
+    def test_plugin_refusing_the_delete_does_not_fail(self, env, production):
+        _, preckan = env
+        preckan.package_show.return_value = _approved_copy()
+        production.return_value = MagicMock(status_code=404, text="Not Found")
+
+        withdraw_from_preckan(_local_dataset())  # no exception
+
+    def test_unreachable_plugin_on_delete_does_not_fail(self, env, production):
+        _, preckan = env
+        preckan.package_show.return_value = _approved_copy()
+        production.side_effect = Exception("connection refused")
+
+        withdraw_from_preckan(_local_dataset())  # no exception
+
+    def test_deletes_from_preckan_directly_are_not_followed(self, env, production):
+        withdraw_from_preckan(_local_dataset(), "pre_ckan")
+
+        production.assert_not_called()
 
 
 class TestSyncWithPreckan:

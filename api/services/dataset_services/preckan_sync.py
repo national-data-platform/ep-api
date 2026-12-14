@@ -16,12 +16,20 @@ as Affinities (#279): the submission follows the dataset.
 - :func:`withdraw_from_preckan` after a delete. A copy still waiting for
   review is deleted, so a dataset the Endpoint removed cannot be approved.
 
-Once reviewed, the copy is no longer the Endpoint's to change. The NDP
-catalog plugin creates a new dataset in production on approval, then marks
-the PRE-CKAN copy ``approval_status=approved`` (or ``rejected``) and deletes
-it. In that case nothing is sent, and the local ``status`` extra is set to
-the outcome so the Endpoint can tell. Changing the production copy needs a
-route in the plugin that does not exist yet.
+Once reviewed, the copy itself is no longer the Endpoint's to change. On
+approval, the NDP catalog plugin creates a new dataset in production. Then it
+marks the PRE-CKAN copy ``approval_status=approved`` (or ``rejected``) and
+deletes it. The local ``status`` extra is set to the outcome so the Endpoint
+can tell. When the approved copy also names its production dataset in the
+``approved_package_id`` extra (ckanext-ndpcatalogadditions#6), the change
+goes to that dataset instead (#460):
+
+- an update goes to the plugin's ``/ndp/ep_update_approved_package``;
+- a delete goes to ``/ndp/ep_delete_approved_package``.
+
+Both routes take the same staging key. A plugin without them, or a copy
+without the extra, leaves production as it is, as in 1.4.0; see
+docs/compatibility-shims.md.
 
 Neither function ever fails the request: a problem reaching PRE-CKAN is
 logged and the local change stands.
@@ -29,6 +37,8 @@ logged and the local change stands.
 
 import logging
 from typing import Any, Dict, Optional
+
+import requests
 
 from api.config import catalog_settings, ckan_settings
 from api.repositories import CKANRepository
@@ -40,6 +50,11 @@ from api.services.dataset_services.publish_dataset import (
 logger = logging.getLogger(__name__)
 
 REVIEW_OUTCOMES = {"approved", "rejected"}
+
+# Set by the catalog plugin on an approved copy (ckanext-ndpcatalogadditions#6)
+APPROVED_ID_EXTRA = "approved_package_id"
+UPDATE_APPROVED_ROUTE = "/ndp/ep_update_approved_package"
+DELETE_APPROVED_ROUTE = "/ndp/ep_delete_approved_package"
 
 
 def _extras(dataset: Dict[str, Any]) -> Dict[str, Any]:
@@ -83,10 +98,7 @@ def _mirror_review(dataset: Dict[str, Any], copy: Dict[str, Any], local) -> None
             "review outcome; nothing is sent."
         )
         return
-    logger.info(
-        f"PRE-CKAN copy {copy.get('id')} was {outcome}; the change is not sent "
-        "(the production copy cannot be changed from the Endpoint yet)."
-    )
+    logger.info(f"PRE-CKAN copy {copy.get('id')} was {outcome}.")
     if _extras(dataset).get("status") == outcome:
         return
 
@@ -101,6 +113,39 @@ def _mirror_review(dataset: Dict[str, Any], copy: Dict[str, Any], local) -> None
         )
     except Exception as exc:
         logger.warning(f"Failed to record '{outcome}' on {dataset.get('id')}: {exc}")
+
+
+def _production_id(copy: Dict[str, Any]) -> Optional[str]:
+    """The production dataset an approved copy points at, if the plugin set it."""
+    extras = _extras(copy)
+    if extras.get("approval_status") != "approved":
+        return None
+    return extras.get(APPROVED_ID_EXTRA) or None
+
+
+def _send_to_production(route: str, body: Dict[str, Any]) -> bool:
+    """
+    POST *body* to one of the catalog plugin's Endpoint routes on PRE-CKAN.
+
+    Returns whether the plugin applied it. A plugin without the route, or one
+    that refuses the key, answers with an error that is logged: the production
+    copy is then left as it is.
+    """
+    url = f"{ckan_settings.pre_ckan_url.rstrip('/')}{route}"
+    response = requests.post(
+        url,
+        json=body,
+        headers={"Authorization": ckan_settings.pre_ckan_api_key},
+        verify=ckan_settings.pre_ckan_verify_ssl,
+        timeout=60,
+    )
+    if response.status_code == 200:
+        return True
+    logger.warning(
+        f"{route} answered {response.status_code} for production dataset "
+        f"{body.get('id')} ({response.text[:200]!r}); production is left as it is."
+    )
+    return False
 
 
 def sync_with_preckan(dataset_id: Optional[str], server: str = "local") -> None:
@@ -130,6 +175,15 @@ def sync_with_preckan(dataset_id: Optional[str], server: str = "local") -> None:
             return
         if copy.get("state") != "active":
             _mirror_review(dataset, copy, local)
+            production_id = _production_id(copy)
+            if production_id:
+                payload, resources = build_preckan_payload(dataset, local)
+                payload["id"] = production_id
+                payload["resources"] = resources
+                if _send_to_production(UPDATE_APPROVED_ROUTE, payload):
+                    logger.info(
+                        f"Production dataset {production_id} updated from {dataset_id}"
+                    )
             return
 
         payload, resources = build_preckan_payload(dataset, local)
@@ -164,7 +218,14 @@ def withdraw_from_preckan(
     try:
         preckan = CKANRepository(ckan_settings.pre_ckan)
         copy = _show_copy(preckan, preckan_id)
-        if copy is None or copy.get("state") != "active":
+        if copy is None:
+            return
+        if copy.get("state") != "active":
+            production_id = _production_id(copy)
+            if production_id and _send_to_production(
+                DELETE_APPROVED_ROUTE, {"id": production_id}
+            ):
+                logger.info(f"Production dataset {production_id} deleted")
             return
         # A soft delete, as the review does: the Endpoint's staging key can
         # edit its organization but is not a sysadmin, and purging is.

@@ -7,10 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.6.0] - YYYY-MM-DD
+## [1.7.0] - YYYY-MM-DD
 
 ### Removed
-- **Role decisions for Endpoint clients without gates** (#441). Releases 1.0.0 to 1.5.0 let a Keycloak client created by Federation 1.x, which has no `admin-area`/`editor-area`/`viewer-area` gates, decide from the user's realm roles and groups (`ndp_admin`, `group:<group>:<level>`, `GROUP_NAMES`, group membership), the compatibility shim of #433. That code is gone, for when every client has been adopted (the Federation's `batch_adopt_clients.py`): on a client without gates every request is refused with `403`, and the log says once that the client `has no permission gates` and has to be adopted (the AAI's `tools/adopt_client.py`). `api/services/auth_services/legacy_roles.py` and its tests are removed; `tests/test_client_without_gates.py` covers the new behavior. `docs/roles-and-permissions.md`, `docs/upgrading-to-1.0.md` and `docs/compatibility-shims.md` updated.
+- **Role decisions for Endpoint clients without gates** (#441). Releases 1.0.0 to 1.6.0 let a Keycloak client created by Federation 1.x, which has no `admin-area`/`editor-area`/`viewer-area` gates, decide from the user's realm roles and groups (`ndp_admin`, `group:<group>:<level>`, `GROUP_NAMES`, group membership), the compatibility shim of #433. That code is gone, for when every client has been adopted (the Federation's `batch_adopt_clients.py`): on a client without gates every request is refused with `403`, and the log says once that the client `has no permission gates` and has to be adopted (the AAI's `tools/adopt_client.py`). `api/services/auth_services/legacy_roles.py` and its tests are removed; `tests/test_client_without_gates.py` covers the new behavior. `docs/roles-and-permissions.md`, `docs/upgrading-to-1.0.md` and `docs/compatibility-shims.md` updated.
+
+## [1.6.0] - 2026-12-14
+
+### Added
+- **Approved datasets follow in production** (#460). When the staging copy of a published dataset has been approved and names its production dataset in the `approved_package_id` extra, a local update of the dataset or of one of its resources goes to the production copy through the catalog plugin's `POST /ndp/ep_update_approved_package`. A local delete, of the dataset or of its organization with `cascade`, goes through `POST /ndp/ep_delete_approved_package`. Both use the staging key. The local `status` extra still becomes `approved`. Needs national-data-platform/ckanext-ndpcatalogadditions#6 on the catalog, and #4 for per-Endpoint keys. With an older plugin, the copy has no `approved_package_id` or the routes answer with an error (404 or 405 without them, 403 for a key that is not per-Endpoint): production is left as it is, as in 1.4.0, and the answer is logged (docs/compatibility-shims.md). Never fails the request.
 
 ## [1.5.0] - 2026-12-08
 
