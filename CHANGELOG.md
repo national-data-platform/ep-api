@@ -7,10 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.5.0] - YYYY-MM-DD
+## [1.6.0] - YYYY-MM-DD
 
 ### Removed
-- **Role decisions for Endpoint clients without gates** (#441). Releases 1.0.0 to 1.4.0 let a Keycloak client created by Federation 1.x, which has no `admin-area`/`editor-area`/`viewer-area` gates, decide from the user's realm roles and groups (`ndp_admin`, `group:<group>:<level>`, `GROUP_NAMES`, group membership), the compatibility shim of #433. That code is gone, for when every client has been adopted (the Federation's `batch_adopt_clients.py`): on a client without gates every request is refused with `403`, and the log says once that the client `has no permission gates` and has to be adopted (the AAI's `tools/adopt_client.py`). `api/services/auth_services/legacy_roles.py` and its tests are removed; `tests/test_client_without_gates.py` covers the new behavior. `docs/roles-and-permissions.md`, `docs/upgrading-to-1.0.md` and `docs/compatibility-shims.md` updated.
+- **Role decisions for Endpoint clients without gates** (#441). Releases 1.0.0 to 1.5.0 let a Keycloak client created by Federation 1.x, which has no `admin-area`/`editor-area`/`viewer-area` gates, decide from the user's realm roles and groups (`ndp_admin`, `group:<group>:<level>`, `GROUP_NAMES`, group membership), the compatibility shim of #433. That code is gone, for when every client has been adopted (the Federation's `batch_adopt_clients.py`): on a client without gates every request is refused with `403`, and the log says once that the client `has no permission gates` and has to be adopted (the AAI's `tools/adopt_client.py`). `api/services/auth_services/legacy_roles.py` and its tests are removed; `tests/test_client_without_gates.py` covers the new behavior. `docs/roles-and-permissions.md`, `docs/upgrading-to-1.0.md` and `docs/compatibility-shims.md` updated.
+
+## [1.5.0] - 2026-12-08
+
+### Removed
+- **Username and password sign-in** (#459). NDP users sign in through CILogon and have no password of their own, and the AAI removed `<KEYCLOAK_URL>/api/user/login`, which the Endpoint forwarded credentials to, so password sign-in could no longer sign anyone in.
+  - **API:** `POST /user/login` and its form-encoded alias `POST /token` are removed and now answer 404. Clients that sign in with a username and password, such as `ndp-ep`'s `APIClient(username=..., password=...)`, must pass an access token instead. `POST /user/oidc/token` is unchanged.
+  - **UI:** the login screen offers the access-token field, plus the identity-provider button where `OIDC_ENABLED` is set. The username/password form, the unused `LoginModal` component and `authAPI.login` are removed.
 
 ## [1.4.0] - 2026-12-07
 

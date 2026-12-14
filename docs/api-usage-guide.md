@@ -56,17 +56,10 @@ curl -s "$EP/user/info" -H "Authorization: Bearer $TOKEN"
 
 The Endpoint sends the token to the AAI API, `<KEYCLOAK_URL>/api/information`,
 on every request to learn who the user is; on routes that need a tier,
-Keycloak's decision call checks it too. To obtain a token with a username and password:
-
-```bash
-curl -s -X POST "$EP/user/login" \
-  -H "Content-Type: application/json" \
-  -d '{"username": "<user>", "password": "<password>"}'
-```
-
-The response is the identity provider's, including `access_token`. `POST /token`
-accepts the same credentials as form fields (`username`, `password`) for older
-clients.
+Keycloak's decision call checks it too. The Endpoint does not take a username
+and password: NDP users sign in through CILogon and have no password of their
+own. Copy your access token from your user section on
+[nationaldataplatform.org](https://nationaldataplatform.org/).
 
 `TEST_TOKEN`, when set, is accepted without contacting the identity provider
 or Keycloak and passes every permission gate, as a platform administrator. It
@@ -103,7 +96,7 @@ Endpoint with a client (`OIDC_SERVICE_CLIENT_ID`), a user with no level on it
 
 | Requirement | Routes |
 |---|---|
-| No token | `GET /`, `/health`, `/ready`, `GET /search`, `POST /search`, `GET /stac/collection`, `GET /stac/item`, `GET /organization` (except `mine=true`), `GET /resource/{id}`, `GET /resources/search`, `POST /user/login`, `POST /token`, the service proxy unless the service sets `requires_auth` |
+| No token | `GET /`, `/health`, `/ready`, `GET /search`, `POST /search`, `GET /stac/collection`, `GET /stac/item`, `GET /organization` (except `mine=true`), `GET /resource/{id}`, `GET /resources/search`, `POST /user/oidc/token`, the service proxy unless the service sets `requires_auth` |
 | Any valid token | `/status/*` (except `/status/rexec`), `POST /user/access-requests`, `GET /organization?mine=true` |
 | A tier, only with `OIDC_SERVICE_CLIENT_ID` set | `GET /user/info` |
 | viewer | `/pelican/*` |

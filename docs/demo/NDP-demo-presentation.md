@@ -452,7 +452,7 @@ Depends on the deployment:
 - **🧪 Full stack (self-hosted)** — create them in your own **Keycloak**
   → see appendix *Creating a user — Keycloak*.
 
-Signing in: **paste an NDP access token**, or **username and password**.
+Signing in: **paste an NDP access token**.
 
 > A user alone **cannot publish anything yet** — they still need a **level** in
 > the Endpoint's group.
@@ -872,7 +872,7 @@ pip install ndp-ep
 ```python
 from ndp_ep import APIClient
 
-# 1. Connect with a token (or username= / password=)
+# 1. Connect with a token
 # https only on a domain with a TLS certificate; a bare IP or localhost is http://
 client = APIClient(base_url="http://<host>:8002", token="…")
 
@@ -1055,9 +1055,8 @@ After the user exists, give them a level via the **AAI API**
 `group:<GROUP>:admin` or `ndp_admin`):
 
 ```bash
-# authenticate as an admin
-TOKEN=$(curl -s -X POST "$AAI/user/login" -H 'Content-Type: application/json' \
-  -d '{"username":"<admin>","password":"<pass>"}' | jq -r .access_token)
+# an admin's access token, from the user section on nationaldataplatform.org
+TOKEN='<admin access token>'
 
 # make <user> an editor (writer tier) — role: viewer | editor | admin
 curl -s -X POST "$AAI/group/add-user" -H "Authorization: Bearer $TOKEN" \

@@ -26,27 +26,21 @@ The library requires Python 3.8 or later and depends on `requests`,
 
 ## Connect
 
-Create one client and reuse it for every call. Pass either a bearer token you
-already have, or your username and password — not both:
+Create one client and reuse it for every call. Pass your NDP access token,
+from your user section on nationaldataplatform.org:
 
 ```python
 from ndp_ep import APIClient
 
-# Option A — a bearer token (for example the NDP access token from your
-# user section on nationaldataplatform.org)
 client = APIClient(
     base_url="https://ep.my-institution.edu",
     token="<your-bearer-token>",
 )
-
-# Option B — username and password; the client signs in through the
-# Endpoint's POST /user/login
-client = APIClient(
-    base_url="https://ep.my-institution.edu",
-    username="<username>",
-    password="<password>",
-)
 ```
+
+The client's `username` and `password` arguments do not work with an
+Endpoint: NDP users sign in through CILogon and have no password of their
+own, and the Endpoint no longer takes one.
 
 `base_url` is the Endpoint's API root, `<endpoint-url>` — the address of the
 web app **without** the `/ui/`. A URL given without a scheme gets `http://`.
