@@ -1,0 +1,68 @@
+name: NetBird client pin
+
+# Once a week: when NetBird has a newer release than install/netbird.sha256
+# pins, open a pull request that raises the pin (scripts/bump_netbird_pin.py).
+# Merging it moves every Endpoint to that release (the installer, and the
+# ndp-netbird-update timer, which reads the pin from main), so test the
+# release on a dev host before merging. Needs "Allow GitHub Actions to create
+# and approve pull requests" in the repository's Actions settings.
+
+on:
+  schedule:
+    - cron: "0 15 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  propose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Open a pull request for a newer NetBird client
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="$(gh api repos/netbirdio/netbird/releases/latest --jq .tag_name)"
+          version="${tag#v}"
+          branch="netbird-client-$version"
+          # A pull request for this release is already open (or was closed).
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch exists; nothing to do."
+            exit 0
+          fi
+          work="$(mktemp -d)"
+          base="https://github.com/netbirdio/netbird/releases/download/$tag"
+          curl -fsSL -o "$work/checksums.txt" "$base/netbird_${version}_checksums.txt"
+          status=0
+          python3 scripts/bump_netbird_pin.py "$tag" "$work/checksums.txt" || status=$?
+          if [ "$status" -eq 10 ]; then
+            exit 0
+          fi
+          [ "$status" -eq 0 ] || exit "$status"
+          # The pinned files must match the checksums before anyone is asked to merge.
+          for arch in amd64 arm64; do
+            curl -fsSL -o "$work/netbird_${version}_linux_${arch}.tar.gz" \
+              "$base/netbird_${version}_linux_${arch}.tar.gz"
+          done
+          (cd "$work" && grep -v '^#' "$GITHUB_WORKSPACE/install/netbird.sha256" | sha256sum -c)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout --quiet -b "$branch"
+          git commit --quiet -am "chore(install): pin the NetBird client $version"
+          git push --quiet origin "$branch"
+          gh pr create --base main --head "$branch" \
+            --title "chore(install): pin the NetBird client $version" \
+            --body "Raises the NetBird client in \`install/netbird.sha256\` to $version (checksums checked against the downloaded files).
+
+          Merging moves every Endpoint to it: new installations, re-runs of the installer, and the \`ndp-netbird-update\` timer, which reads the pin from main. Before merging:
+          - [ ] update a dev host's client to $version and check it reconnects (\`sudo bash install/netbird-update.sh\` with \`EP_NETBIRD_PIN_URL\` pointing at this branch's \`install/netbird.sha256\`)
+          - [ ] set the same version in the NetBird dashboard's client auto-update setting (macOS/Windows clients)
+
+          Release notes: https://github.com/netbirdio/netbird/releases/tag/$tag
+
+          CI does not run on pull requests opened with the workflow token: close and reopen this one to run it."
