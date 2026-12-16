@@ -1,11 +1,12 @@
 name: NetBird client pin
 
 # Once a week: when NetBird has a newer release than install/netbird.sha256
-# pins, open a pull request that raises the pin (scripts/bump_netbird_pin.py).
-# Merging it moves every Endpoint to that release (the installer, and the
-# ndp-netbird-update timer, which reads the pin from main), so test the
-# release on a dev host before merging. Needs "Allow GitHub Actions to create
-# and approve pull requests" in the repository's Actions settings.
+# pins, push a branch that raises the pin (scripts/bump_netbird_pin.py) and
+# open an issue with a link to open its pull request. Merging it moves every
+# Endpoint to that release (the installer, and the ndp-netbird-update timer,
+# which reads the pin from main), so test the release on a dev host first.
+# An issue, not a pull request: the organization does not let workflows open
+# pull requests.
 
 on:
   schedule:
@@ -14,7 +15,7 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
+  issues: write
 
 jobs:
   propose:
@@ -55,14 +56,17 @@ jobs:
           git checkout --quiet -b "$branch"
           git commit --quiet -am "chore(install): pin the NetBird client $version"
           git push --quiet origin "$branch"
-          gh pr create --base main --head "$branch" \
-            --title "chore(install): pin the NetBird client $version" \
-            --body "Raises the NetBird client in \`install/netbird.sha256\` to $version (checksums checked against the downloaded files).
+          compare="https://github.com/$GITHUB_REPOSITORY/compare/main...$branch?expand=1"
+          gh issue create \
+            --title "NetBird client $version is out: raise the pin" \
+            --body "NetBird released $version. Branch \`$branch\` raises the pin in \`install/netbird.sha256\` to it (checksums checked against the downloaded files).
 
-          Merging moves every Endpoint to it: new installations, re-runs of the installer, and the \`ndp-netbird-update\` timer, which reads the pin from main. Before merging:
-          - [ ] update a dev host's client to $version and check it reconnects (\`sudo bash install/netbird-update.sh\` with \`EP_NETBIRD_PIN_URL\` pointing at this branch's \`install/netbird.sha256\`)
+          Merging that change moves every Endpoint to $version: new installations, re-runs of the installer, and the \`ndp-netbird-update\` timer, which reads the pin from main.
+          - [ ] update a dev host's client to $version and check it reconnects (\`sudo EP_NETBIRD_PIN_URL=https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$branch/install/netbird.sha256 bash install/netbird-update.sh\`)
           - [ ] set the same version in the NetBird dashboard's client auto-update setting (macOS/Windows clients)
+          - [ ] open the pull request: $compare
+          - [ ] merge it, then close this issue
 
           Release notes: https://github.com/netbirdio/netbird/releases/tag/$tag
 
-          CI does not run on pull requests opened with the workflow token: close and reopen this one to run it."
+          Opened by .github/workflows/netbird-pin.yml. Delete the branch and close this issue to skip this release."
