@@ -245,11 +245,17 @@ off, and is remembered; without the id it stays off.
   `--netbird-management-url` overrides it). The NetBird client is the native
   one on the host, as on the machines already in the network: if `netbird` is
   missing, the installer downloads the NetBird release pinned in
-  `install/netbird.sha256` (0.81.3, linux amd64/arm64) from GitHub, installs it
+  `install/netbird.sha256` (0.85.1, linux amd64/arm64) from GitHub, installs it
   only if its SHA-256 matches the pinned one, and installs and starts its
   service (`sudo`); a mismatch is reported and nothing is installed. To move
   to a newer client, replace both lines of that file with the new release's
-  checksums. If the machine is
+  checksums. A re-run of the installer updates a connected client that is
+  older than the pinned release, with `apt-get install netbird=<version>` where
+  the NetBird apt repository offers it and from the verified release
+  otherwise, and waits up to 60 s (`EP_NETBIRD_RECONNECT_SECONDS`) for it to
+  reconnect; if it does not, the previous client is put back. A client that is
+  newer than the pin, or a run without passwordless `sudo` and nobody to type
+  the password, is left as it is. If the machine is
   not connected yet, it runs `netbird up --management-url <url>
   --setup-key-file <file>` (`sudo`; for an account that is not in
   `/etc/passwd`, such as an LDAP/SSSD directory account, without the sudo user

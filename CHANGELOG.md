@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A re-run of the installer updates an older NetBird client.** A connected client older than the release pinned in `install/netbird.sha256` is updated, through apt where the NetBird repository offers the pinned version and from the checksum-verified release otherwise. If it does not reconnect within 60 s (`EP_NETBIRD_RECONNECT_SECONDS`), the previous client is put back. It never stops the installation.
+- **The pinned NetBird client is now 0.85.1** (was 0.81.3). It was tested against NDP's NetBird server (0.84.1) by updating a connected host from 0.81.3.
+
+### Fixed
+- **Seeing a NetBird 0.85 connection.** From 0.85 the client hides the management connection from callers that are not root ("the connection belongs to another user"), so the installer took a connected machine for one that is not. It now asks again through `sudo -n`, which never prompts, when the answer without sudo shows no connection.
+
 ## [1.6.0] - 2026-12-14
 
 ### Added
