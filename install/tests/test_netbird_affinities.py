@@ -90,7 +90,7 @@ def federation():
 
 
 @pytest.fixture
-def host(tmp_path):
+def host(tmp_path, monkeypatch):
     """A checkout plus stub netbird/sudo/docker that record what they are asked."""
     checkout = tmp_path / "ep-api"
     shutil.copytree(REPO / "install", checkout / "install")
@@ -125,6 +125,14 @@ def host(tmp_path):
         '#!/bin/sh\n[ "$1" = "-n" ] && shift\nexec "$@"\n', encoding="utf-8"
     )
     (stubs / "docker").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    # The NetBird update timer goes here, never into the real systemd.
+    (stubs / "systemctl").write_text(
+        f'#!/bin/sh\necho "systemctl $*" >> "{tmp_path / "systemctl.log"}"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "units").mkdir()
+    monkeypatch.setenv("EP_SYSTEMD_DIR", str(tmp_path / "units"))
+    monkeypatch.setenv("EP_NETBIRD_LIB_DIR", str(tmp_path / "lib"))
     for stub in stubs.iterdir():
         stub.chmod(0o755)
     key_file = tmp_path / "setup-key"
@@ -784,3 +792,94 @@ def test_a_client_from_the_apt_repository_is_updated_with_apt(old_client, federa
 
     assert result.returncode == 0, result.stdout + result.stderr
     assert f"install -y -qq netbird={old_client['version']}" in apt_log.read_text()
+
+
+# Between runs of the installer, a systemd timer keeps the client on the
+# release NDP supports: install/netbird.sha256 on main, read by
+# install/netbird-update.sh.
+
+
+def _updater_env(old_client):
+    return {
+        **os.environ,
+        "PATH": f"{old_client['stubs']}{os.pathsep}{os.environ['PATH']}",
+        "EP_NETBIRD_RELEASES_URL": f"file://{old_client['releases']}",
+        "EP_NETBIRD_PIN_URL": f"file://{old_client['checkout'] / 'install' / 'netbird.sha256'}",
+        "EP_NETBIRD_RECONNECT_SECONDS": "2",
+    }
+
+
+@pytest.mark.skipif(_arch() is None, reason="NetBird ships linux amd64/arm64 only")
+def test_the_update_timer_moves_the_client_to_the_published_release(old_client):
+    _release(old_client)
+
+    result = subprocess.run(
+        [BASH, str(old_client["checkout"] / "install" / "netbird-update.sh")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=_updater_env(old_client),
+        stdin=subprocess.DEVNULL,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        f"echo {old_client['version']}" in (old_client["stubs"] / "netbird").read_text()
+    )
+    assert "connected" in result.stdout
+
+
+def test_the_update_timer_fails_when_the_release_cannot_be_read(old_client):
+    env = {**_updater_env(old_client), "EP_NETBIRD_PIN_URL": "file:///nonexistent/pin"}
+
+    result = subprocess.run(
+        [BASH, str(old_client["checkout"] / "install" / "netbird-update.sh")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+        stdin=subprocess.DEVNULL,
+    )
+
+    assert result.returncode != 0
+    assert "service" not in _netbird_calls(old_client)
+
+
+@pytest.fixture
+def systemd(host):
+    return {
+        "units": host["tmp"] / "units",
+        "lib": host["tmp"] / "lib",
+        "log": host["tmp"] / "systemctl.log",
+    }
+
+
+def test_a_connected_endpoint_gets_the_update_timer(host, federation, systemd):
+    federation["config"] = _configuration(netbird_management_url=MANAGEMENT_URL)
+    (host["tmp"] / "netbird.joined").touch()
+
+    result = _install(host, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    service = (systemd["units"] / "ndp-netbird-update.service").read_text()
+    assert f"ExecStart=/bin/bash {systemd['lib']}/netbird-update.sh" in service
+    assert (systemd["lib"] / "netbird.sh").exists()
+    assert "OnCalendar=" in (systemd["units"] / "ndp-netbird-update.timer").read_text()
+    assert "enable --now ndp-netbird-update.timer" in systemd["log"].read_text()
+
+
+def test_no_netbird_updates_removes_the_timer_and_is_remembered(
+    host, federation, systemd
+):
+    federation["config"] = _configuration(netbird_management_url=MANAGEMENT_URL)
+    (host["tmp"] / "netbird.joined").touch()
+    _install(host, federation)
+
+    result = _install(host, federation, "--no-netbird-updates")
+    again = _install(host, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert not (systemd["units"] / "ndp-netbird-update.timer").exists()
+    assert "disable --now ndp-netbird-update.timer" in systemd["log"].read_text()
+    assert _state(host)["NETBIRD_UPDATES"] == "no"
