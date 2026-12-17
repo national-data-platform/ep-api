@@ -401,7 +401,7 @@ not into it.
 | `--ckan-repo <url>` | default `https://github.com/sci-ndp/pop-ckan-docker.git` |
 | `--ckan-sysadmin <name>` | account to create; default the configuration's, else `ckan_admin` |
 | `--ckan-password <pass>` | its password; default the configuration's (when it has the 8 characters CKAN needs), else generated |
-| `--ckan-site-url <url>` | how the Endpoint reaches CKAN, default `https://<host-ip>:<ckan-ssl-port>` |
+| `--ckan-site-url <url>` | how the Endpoint reaches CKAN, default `https://<host-ip>:<ckan-ssl-port>`; `<host-ip>` is the source address of the default route, or the host network's own address when that route goes through a VPN (#456) |
 | `--ckan-ssl-port <port>` | CKAN's https port on the host, default `8443` |
 | `--ckan-http-port <port>` | CKAN's http port on the host, default `81` |
 | `--ckan-app-port <port>` | CKAN's application port on the host, default `5000` |

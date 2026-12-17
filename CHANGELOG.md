@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-17
+
+### Fixed
+- **The CKAN the installer sets up no longer gets a VPN address** (#456). `CKAN_SITE_URL` defaulted to `https://<source address of the default route>:<https port>`. On a machine whose default route goes through a VPN (seen with the University of Utah VPN, 10.128.x.x), that is the VPN's address, so CKAN, and the Endpoint that reaches it, stopped answering when the VPN disconnected. When the default route goes through a VPN or tunnel interface (`tun*`, `tap*`, `wg*`, `wt*` (NetBird), `ppp*`, `tailscale*`, `zt*` and others), the installer now uses the address of the host's own network instead, and says so. If the host has no other address, it keeps the VPN address and warns. `--ckan-site-url` still overrides it. An Endpoint installed on a VPN gets the new address the next time the installer installs its CKAN, or by setting `--ckan-site-url`.
+
 ## [1.7.0] - 2026-12-17
 
 ### Removed
