@@ -1159,12 +1159,35 @@ with open(path, "w") as handle:
 PY
 }
 
+# Interfaces of VPNs and tunnels (OpenConnect/GlobalProtect, OpenVPN,
+# WireGuard, NetBird, Tailscale, ZeroTier, PPP): their addresses exist only
+# while the VPN is up (issue #456).
+VPN_IFACE_RE='^(tun|tap|utun|wg|wt|nb-|ppp|tailscale|zt|gpd|cscotun|ipsec|vpn)'
+# Interfaces that are not the host's own network (containers, bridges, VMs).
+VIRTUAL_IFACE_RE='^(lo|docker|br-|veth|virbr|vnet|lxc|lxd|cni|flannel|cali|podman|kube)'
+
 host_ip() {
   # The address the Endpoint container will use to reach CKAN, which is
-  # published on the host rather than shared through a Docker network.
-  ip route get 1.1.1.1 2>/dev/null | awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}' \
-    || hostname -i 2>/dev/null | awk '{print $1}' \
-    || echo "127.0.0.1"
+  # published on the host rather than shared through a Docker network: the
+  # source address of the default route. When that route goes through a VPN,
+  # the address of the host's own network is used instead, so CKAN does not
+  # stop answering when the VPN disconnects (issue #456). Messages go to
+  # stderr: the address is read with $(host_ip).
+  local route dev src iface addr
+  route="$(ip -o -4 route get 1.1.1.1 2>/dev/null || true)"
+  dev="$(awk '{for (i=1;i<=NF;i++) if ($i=="dev") {print $(i+1); exit}}' <<< "$route")"
+  src="$(awk '{for (i=1;i<=NF;i++) if ($i=="src") {print $(i+1); exit}}' <<< "$route")"
+  if [[ -n "$src" && -n "$dev" ]] && [[ "$dev" =~ $VPN_IFACE_RE ]]; then
+    while read -r _ iface _ addr _; do
+      [[ "$iface" =~ $VPN_IFACE_RE || "$iface" =~ $VIRTUAL_IFACE_RE ]] && continue
+      warn "The default route goes through the VPN interface $dev ($src); CKAN will use ${addr%%/*} ($iface) instead. Change it with --ckan-site-url."
+      printf '%s\n' "${addr%%/*}"
+      return 0
+    done < <(ip -o -4 addr show scope global 2>/dev/null)
+    warn "CKAN will be reachable at $src, an address of the VPN interface $dev: it stops answering when the VPN disconnects. Pass --ckan-site-url to use another address."
+  fi
+  [[ -n "$src" ]] && { printf '%s\n' "$src"; return 0; }
+  hostname -I 2>/dev/null | awk '{print $1}' | grep . || echo "127.0.0.1"
 }
 
 with_scheme() {
