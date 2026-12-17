@@ -310,6 +310,8 @@ off, and is remembered; without the id it stays off.
 | `--netbird` | join NDP's NetBird network, and stop if it cannot (see [NetBird and Affinities](#netbird-and-affinities)); a new installation joins without it |
 | `--no-netbird` | do not join NetBird; remembered |
 | `--no-netbird-updates` | do not set up the timer that keeps the NetBird client on the release NDP supports (`--netbird-updates` turns it back on); remembered |
+| `--ndp-sign-in` / `--no-ndp-sign-in` | offer "Sign in through NDP" on the login screen with the Endpoint's own client (needs a registration); asked when interactive; remembered |
+| `--ndp-sign-in-redirect-uri <url>` | the login callback URL as users' browsers reach it (implies `--ndp-sign-in`); default `http://<host-ip>:<ep-api-port>/ui/auth/callback` |
 | `--netbird-setup-key-file <path>` | file with the NetBird setup key; implies `--netbird` |
 | `--netbird-management-url <url>` | override the management URL the Federation gives |
 | `--ndp-token-file <path>` | file with your NDP access token, for runs without prompts: used to read the configuration from a Federation that requires it, for the remembered settings, and so `--netbird` fetches the key from the Federation |
@@ -550,13 +552,18 @@ are what gets tested.
 - **JupyterHub is not provisioned.** A registration that asks for it sets
   `USE_JUPYTERLAB` and `JUPYTER_URL` so the UI links to it; no JupyterHub is
   started.
-- **Identity-provider sign-in is not switched on**: the installer leaves
-  `OIDC_ENABLED=False`, as it does not know the URL users reach the Endpoint
-  at. It saves the client a registration creates as the Endpoint's service
-  client (`OIDC_SERVICE_CLIENT_ID`, whose gates decide permissions, and
-  `OIDC_SERVICE_CLIENT_SECRET`, never printed), and users can sign in with it:
-  set `OIDC_ENABLED=True` and `OIDC_REDIRECT_URI` by hand. Its tokens must
-  carry the `sub` claim, which the AAI API looks the user up by. See
+- **"Sign in through NDP" is on only when asked** (issue #219). With a
+  registration, the installer saves the client it creates as the Endpoint's
+  service client (`OIDC_SERVICE_CLIENT_ID`, whose gates decide permissions, and
+  `OIDC_SERVICE_CLIENT_SECRET`, never printed). Users can sign in with that
+  client: an interactive run asks whether to offer the button (yes by default)
+  and the callback URL users' browsers reach,
+  `http://<host-ip>:<ep-api-port>/ui/auth/callback` by default; an unattended
+  run turns it on with `--ndp-sign-in` or `--ndp-sign-in-redirect-uri <url>`.
+  The choice and the URL are remembered, and an Endpoint that set
+  `OIDC_ENABLED=True` by hand keeps it. Behind a proxy or a `ROOT_PATH`, give
+  the URL users really reach. Its tokens must carry the `sub` claim, which the
+  AAI API looks the user up by. See
   [docs/configuration.md](../docs/configuration.md).
 - **The JupyterHub and Kafka installs of the old NDP-EP `setup.sh` are not
   done.** That script started a JupyterHub (sci-ndp/jhub) with Keycloak login,

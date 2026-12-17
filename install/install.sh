@@ -212,6 +212,10 @@ ndp_token_file=""
 login_client_id="${NDP_LOGIN_CLIENT_ID:-}"
 login_issuer="${NDP_LOGIN_ISSUER:-https://idp.nationaldataplatform.org/realms/NDP}"
 want_affinities=""
+# "Sign in through NDP" on the login screen, with the Endpoint's own client
+# (issue #219): yes/no, remembered; the callback URL users' browsers reach.
+want_ndp_sign_in=""
+ndp_sign_in_redirect_uri=""
 ckan_global_url=""
 bind_address=""
 use_remembered="yes"
@@ -372,6 +376,14 @@ Options:
   --no-netbird-updates    Do not keep the NetBird client on the release NDP
                           supports (a systemd timer, twice a month);
                           --netbird-updates turns it back on. Kept on re-runs.
+  --ndp-sign-in           Offer "Sign in through NDP" on the login screen, with
+                          the Endpoint's own Keycloak client (needs a
+                          registration). Asked when interactive. Kept on re-runs.
+  --no-ndp-sign-in        Do not offer it. Kept on re-runs.
+  --ndp-sign-in-redirect-uri <url>
+                          The login screen's callback URL as users' browsers
+                          reach it. Default:
+                          http://<host-ip>:<ep-api-port>/ui/auth/callback
   --netbird-setup-key-file <path>
                           File holding the NetBird setup key (implies
                           --netbird). Without it the key is fetched from the
@@ -514,6 +526,9 @@ while [[ $# -gt 0 ]]; do
     --login-client-id) login_client_id="${2:-}"; shift 2 ;;
     --login-issuer)    login_issuer="${2:-}"; shift 2 ;;
     --affinities)      want_affinities="yes"; shift ;;
+    --ndp-sign-in)     want_ndp_sign_in="yes"; shift ;;
+    --no-ndp-sign-in)  want_ndp_sign_in="no"; shift ;;
+    --ndp-sign-in-redirect-uri) ndp_sign_in_redirect_uri="${2:-}"; want_ndp_sign_in="yes"; shift 2 ;;
     --no-affinities)   want_affinities="no"; shift ;;
     --ckan-global-url) ckan_global_url="${2:-}"; cli_given+="ckan_global_url "; shift 2 ;;
     --bind)            bind_address="${2:-}"; shift 2 ;;
@@ -2140,6 +2155,44 @@ PY
       info "Service client '$fed_client_id' (realm '$fed_realm') and its secret saved to .env."
     else
       warn "Service client '$fed_client_id' came without a secret; OIDC_SERVICE_CLIENT_SECRET left empty."
+    fi
+  fi
+
+  # "Sign in through NDP" (issue #219): users who come through CILogon, ORCID
+  # and the realm's other providers sign in with this Endpoint's own client,
+  # whose secret stays on the server. The client the registration creates is
+  # enough, so the only thing to ask is the callback URL users' browsers
+  # reach. Remembered; an Endpoint that turned it on by hand keeps it.
+  [[ -n "$want_ndp_sign_in" ]] || want_ndp_sign_in="$(state_get NDP_SIGN_IN)"
+  [[ -n "$ndp_sign_in_redirect_uri" ]] || ndp_sign_in_redirect_uri="$(state_get NDP_SIGN_IN_REDIRECT_URI)"
+  if [[ -z "$want_ndp_sign_in" && "$(lc_env OIDC_ENABLED)" == "True" ]]; then
+    want_ndp_sign_in="yes"
+    [[ -n "$ndp_sign_in_redirect_uri" ]] || ndp_sign_in_redirect_uri="$(lc_env OIDC_REDIRECT_URI)"
+  fi
+  if [[ "$fed_client_id" != "ep-${config_id}" || -z "$fed_client_secret" ]]; then
+    [[ "$want_ndp_sign_in" == "yes" ]] \
+      && warn "Sign in through NDP needs this Endpoint's own Keycloak client and its secret from the registration; left off."
+  else
+    if [[ -z "$want_ndp_sign_in" ]] && interactive; then
+      ask_yes_no want_ndp_sign_in "Offer 'Sign in through NDP' (CILogon, ORCID, ...) on the login screen?" "yes"
+    fi
+    if [[ "$want_ndp_sign_in" == "yes" ]]; then
+      [[ -n "$ndp_sign_in_redirect_uri" ]] \
+        || ndp_sign_in_redirect_uri="http://$(host_ip):${ep_api_port}/ui/auth/callback"
+      ask ndp_sign_in_redirect_uri "Login callback URL, as users' browsers reach this Endpoint" "$ndp_sign_in_redirect_uri"
+      if [[ "$ndp_sign_in_redirect_uri" != */ui/auth/callback ]]; then
+        warn "The callback URL should end in /ui/auth/callback (the UI recognizes no other path): $ndp_sign_in_redirect_uri"
+      fi
+      put OIDC_ENABLED "True"
+      put OIDC_REDIRECT_URI "$ndp_sign_in_redirect_uri"
+      ok "Sign in through NDP is on (client '$fed_client_id', callback $ndp_sign_in_redirect_uri)."
+      if [[ "$dry_run" != "true" ]]; then
+        state_set NDP_SIGN_IN yes
+        state_set NDP_SIGN_IN_REDIRECT_URI "$ndp_sign_in_redirect_uri"
+      fi
+    else
+      [[ "$want_ndp_sign_in" == "no" && "$dry_run" != "true" ]] && state_set NDP_SIGN_IN no
+      info "Sign in through NDP is off (--ndp-sign-in turns it on)."
     fi
   fi
 elif [[ "${already_warned:-false}" != "true" ]]; then

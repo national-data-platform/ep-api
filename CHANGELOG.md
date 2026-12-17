@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-17
+
+### Added
+- **The installer turns on "Sign in through NDP"** (#219). An Endpoint registered with the Federation already has its own Keycloak client, which users of CILogon, ORCID and the realm's other providers can sign in with, but turning the button on meant editing `OIDC_ENABLED` and `OIDC_REDIRECT_URI` in `.env` by hand. An interactive run now asks whether to offer it (yes by default) and the callback URL users' browsers reach, `http://<host-ip>:<ep-api-port>/ui/auth/callback` by default. Unattended: `--ndp-sign-in`, `--ndp-sign-in-redirect-uri <url>`, `--no-ndp-sign-in`. The choice and the URL are remembered, and an Endpoint that turned sign-in on by hand keeps it on a re-run. Without the registration's own client and its secret it stays off, with a warning. Checked on the test platform: a client created by the test Federation signs a user in through idp-test and the Endpoint gives them their role.
+
 ## [1.7.1] - 2026-12-17
 
 ### Fixed

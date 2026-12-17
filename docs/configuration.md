@@ -214,6 +214,10 @@ has no username/password form: NDP users sign in through **CILogon**
 has to sign in on the platform's own site, find their access token and paste
 it by hand.
 
+The installer turns it on when asked, `--ndp-sign-in` (or its question in an
+interactive run), for an Endpoint registered with the Federation: it sets
+`OIDC_ENABLED=True` and `OIDC_REDIRECT_URI` (issue #219).
+
 Turning this on adds a button that sends the user to the identity
 provider's own login page, where those providers appear. It uses the OAuth
 Authorization Code flow with the Endpoint's own client, the confidential
