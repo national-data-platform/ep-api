@@ -201,6 +201,7 @@ want_access_requests="no"
 # run of this checkout left it", which the install state remembers, so a
 # re-run -- an upgrade -- keeps them without the flags or the setup key.
 want_netbird=""
+want_netbird_updates=""
 netbird_management_url=""
 netbird_setup_key_file=""
 # The owner's NDP access token, read from a file for unattended runs; with it
@@ -368,6 +369,9 @@ Options:
                           joins without it, but carries on, saying why, when
                           it cannot; with --netbird it stops instead.
   --no-netbird            Do not join NetBird. Kept on re-runs.
+  --no-netbird-updates    Do not keep the NetBird client on the release NDP
+                          supports (a systemd timer, twice a month);
+                          --netbird-updates turns it back on. Kept on re-runs.
   --netbird-setup-key-file <path>
                           File holding the NetBird setup key (implies
                           --netbird). Without it the key is fetched from the
@@ -502,6 +506,8 @@ while [[ $# -gt 0 ]]; do
     --s3-secure)       s3_secure="True"; cli_given+="s3_secure "; shift ;;
     --netbird)         want_netbird="yes"; shift ;;
     --no-netbird)      want_netbird="no"; shift ;;
+    --netbird-updates) want_netbird_updates="yes"; shift ;;
+    --no-netbird-updates) want_netbird_updates="no"; shift ;;
     --netbird-setup-key-file) netbird_setup_key_file="${2:-}"; want_netbird="yes"; shift 2 ;;
     --netbird-management-url) netbird_management_url="${2:-}"; shift 2 ;;
     --ndp-token-file)  ndp_token_file="${2:-}"; shift 2 ;;
@@ -2169,29 +2175,11 @@ elif [[ "$want_affinities" == "no" ]]; then
   [[ "$dry_run" == "true" ]] || state_set AFFINITIES no
 fi
 
-netbird_status() {
-  # The client's own view: management connection and address, as JSON. Read
-  # as the user first, which needs no sudo; through sudo only if that fails.
-  netbird status --json 2>/dev/null \
-    || { [[ ${#netbird_sudo[@]} -gt 0 ]] && "${netbird_sudo[@]}" netbird status --json 2>/dev/null; } \
-    || true
-}
-
-netbird_field() {
-  # netbird_field connected|ip|url — from `netbird status --json` on stdin
-  python3 -c '
-import json, sys
-try:
-    data = json.load(sys.stdin)
-except ValueError:
-    data = {}
-management = data.get("management") or {}
-print({
-    "connected": "yes" if management.get("connected") else "no",
-    "ip": (data.get("netbirdIp") or "").split("/")[0],
-    "url": management.get("url") or "",
-}[sys.argv[1]])' "$1"
-}
+# The client functions: netbird_status, netbird_field, fetch_netbird_client,
+# install_netbird_client and upgrade_netbird_client.
+netbird_pin_file="$REPO_ROOT/install/netbird.sha256"
+# shellcheck source=install/netbird.sh
+source "$REPO_ROOT/install/netbird.sh"
 
 netbird_stop() {
   # Required (--netbird): stop the installation. Default: say why NetBird was
@@ -2204,43 +2192,6 @@ netbird_stop() {
        with --ndp-token-file <file holding your NDP access token> (or
        --netbird-setup-key-file <path>), or with --no-netbird to stop trying."
   return 1
-}
-
-# install_netbird_client -- the pinned NetBird release in install/netbird.sha256,
-# installed only once its SHA-256 matches (issue #375). It replaced piping
-# NetBird's install script, unpinned and unverified, into a root shell.
-# EP_NETBIRD_RELEASES_URL (a mirror) and EP_NETBIRD_BIN_DIR (where the binary
-# goes) default to GitHub's releases and /usr/bin.
-install_netbird_client() {
-  local arch name version sum work url bin_dir
-  [[ "$(uname -s)" == "Linux" ]] || { warn "The NetBird client can only be installed here on Linux."; return 1; }
-  case "$(uname -m)" in
-    x86_64|amd64)  arch="amd64" ;;
-    aarch64|arm64) arch="arm64" ;;
-    *) warn "No pinned NetBird client for $(uname -m); install it by hand and run this again."; return 1 ;;
-  esac
-  read -r sum name < <(grep -E "_linux_${arch}\.tar\.gz\$" "$REPO_ROOT/install/netbird.sha256")
-  version="$(sed -n 's/^netbird_\([0-9.]*\)_linux_.*/\1/p' <<< "$name")"
-  [[ -n "$sum" && -n "$version" ]] || { warn "install/netbird.sha256 has no entry for linux/$arch."; return 1; }
-  url="${EP_NETBIRD_RELEASES_URL:-https://github.com/netbirdio/netbird/releases/download}/v${version}/${name}"
-  bin_dir="${EP_NETBIRD_BIN_DIR:-/usr/bin}"
-  work="$(mktemp -d)"
-  info "Installing the NetBird client $version (needs sudo)."
-  if ! curl -fsSL -o "$work/$name" "$url"; then
-    rm -rf "$work"; warn "Could not download $url"; return 1
-  fi
-  if ! (cd "$work" && printf '%s  %s\n' "$sum" "$name" | sha256sum -c --status); then
-    rm -rf "$work"
-    warn "The NetBird client downloaded from $url does not match its pinned checksum; not installed."
-    return 1
-  fi
-  tar -xzf "$work/$name" -C "$work" netbird \
-    && "${netbird_sudo[@]}" install -m 0755 "$work/netbird" "$bin_dir/netbird" \
-    && "${netbird_sudo[@]}" "$bin_dir/netbird" service install \
-    && "${netbird_sudo[@]}" "$bin_dir/netbird" service start \
-    || { rm -rf "$work"; warn "Could not install the NetBird client service."; return 1; }
-  rm -rf "$work"
-  ok "Installed the NetBird client $version (sha256 verified)."
 }
 
 join_netbird() {
@@ -2281,6 +2232,8 @@ join_netbird() {
   # Endpoint and CKAN are reached over the host's network.
   if ! command -v netbird >/dev/null 2>&1; then
     install_netbird_client || { netbird_stop "Could not install the NetBird client." || return 1; }
+  else
+    upgrade_netbird_client
   fi
 
   if [[ "$(netbird_status | netbird_field connected)" == "yes" ]]; then
@@ -2392,10 +2345,53 @@ PY
   return 0
 }
 
+# setup_netbird_updates -- a systemd timer that runs install/netbird-update.sh
+# (as root, twice a month at a random time of day) so the client follows the
+# release NDP supports without the installer being run again. Both scripts are
+# copied to EP_NETBIRD_LIB_DIR (/usr/local/lib/ndp-ep), owned by root, so the
+# timer does not run files from a checkout others can write.
+# --no-netbird-updates removes it.
+setup_netbird_updates() {
+  local lib="${EP_NETBIRD_LIB_DIR:-/usr/local/lib/ndp-ep}" units="${EP_SYSTEMD_DIR:-/etc/systemd/system}"
+  command -v systemctl >/dev/null 2>&1 || return 0
+  if [[ ${#netbird_sudo[@]} -gt 0 ]] && ! interactive && ! sudo -n true 2>/dev/null; then
+    info "NetBird client updates were not set up: that needs sudo. The next run sets them up."
+    return 0
+  fi
+  if [[ "$want_netbird_updates" == "no" ]]; then
+    [[ -f "$units/ndp-netbird-update.timer" ]] || return 0
+    "${netbird_sudo[@]}" systemctl disable --now ndp-netbird-update.timer >/dev/null 2>&1
+    "${netbird_sudo[@]}" rm -f "$units/ndp-netbird-update.timer" "$units/ndp-netbird-update.service"
+    "${netbird_sudo[@]}" systemctl daemon-reload >/dev/null 2>&1
+    info "Turned off the NetBird client updates."
+    return 0
+  fi
+  if "${netbird_sudo[@]}" install -D -m 0755 "$REPO_ROOT/install/netbird.sh" "$lib/netbird.sh" \
+    && "${netbird_sudo[@]}" install -D -m 0755 "$REPO_ROOT/install/netbird-update.sh" "$lib/netbird-update.sh" \
+    && printf '%s\n' "[Unit]" \
+      "Description=Update the NetBird client to the release NDP supports" \
+      "Wants=network-online.target" "After=network-online.target netbird.service" \
+      "" "[Service]" "Type=oneshot" "ExecStart=/bin/bash $lib/netbird-update.sh" \
+      | "${netbird_sudo[@]}" tee "$units/ndp-netbird-update.service" >/dev/null \
+    && printf '%s\n' "[Unit]" "Description=Update the NetBird client twice a month" \
+      "" "[Timer]" "OnCalendar=*-*-01,15 00:00" "RandomizedDelaySec=1d" "Persistent=true" \
+      "" "[Install]" "WantedBy=timers.target" \
+      | "${netbird_sudo[@]}" tee "$units/ndp-netbird-update.timer" >/dev/null \
+    && "${netbird_sudo[@]}" systemctl daemon-reload \
+    && "${netbird_sudo[@]}" systemctl enable --now ndp-netbird-update.timer >/dev/null 2>&1; then
+    ok "The NetBird client follows the release NDP supports (ndp-netbird-update.timer)."
+  else
+    warn "Could not set up the NetBird client updates; re-run the installer to update the client."
+  fi
+}
+
 case "$want_netbird" in
   yes|default)
     if join_netbird; then
       state_set NETBIRD yes
+      [[ -n "$want_netbird_updates" ]] || want_netbird_updates="$(state_get NETBIRD_UPDATES)"
+      setup_netbird_updates || true
+      [[ -z "$want_netbird_updates" ]] || state_set NETBIRD_UPDATES "$want_netbird_updates"
     elif [[ "$dry_run" != "true" ]]; then
       # Only a default join gets here: try again on the next run.
       state_set NETBIRD default

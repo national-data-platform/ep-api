@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- **A re-run of the installer updates an older NetBird client.** A connected client older than the release pinned in `install/netbird.sha256` is updated, through apt where the NetBird repository offers the pinned version and from the checksum-verified release otherwise. If it does not reconnect within 60 s (`EP_NETBIRD_RECONNECT_SECONDS`), the previous client is put back. It never stops the installation.
+- **Connected Endpoints follow the NetBird release NDP supports.** The installer sets up `ndp-netbird-update.timer` (twice a month, random time of day), which runs `install/netbird-update.sh` as root: it reads `install/netbird.sha256` from main and updates an older client the same way a re-run does. `--no-netbird-updates` removes it, and is remembered. The client functions moved to `install/netbird.sh`, shared by both.
+- **A weekly workflow proposes NetBird pin bumps** (`.github/workflows/netbird-pin.yml`, `scripts/bump_netbird_pin.py`). When NetBird has a newer release, it pushes a branch that raises the pin, with checksums checked against the downloaded files, and opens an issue with the link to open its pull request (the organization does not let workflows open pull requests). Merging it moves every Endpoint to that release, so test it on a dev host first.
+- **The pinned NetBird client is now 0.85.1** (was 0.81.3). It was tested against NDP's NetBird server (0.84.1) by updating a connected host from 0.81.3.
+
+### Fixed
+- **Seeing a NetBird 0.85 connection.** From 0.85 the client hides the management connection from callers that are not root ("the connection belongs to another user"), so the installer took a connected machine for one that is not. It now asks again through `sudo -n`, which never prompts, when the answer without sudo shows no connection.
+
 ## [1.6.0] - 2026-12-14
 
 ### Added
