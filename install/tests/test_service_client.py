@@ -101,7 +101,7 @@ def stub_path(tmp_path_factory):
     return f"{stub_dir}{os.pathsep}{os.environ['PATH']}"
 
 
-def _run(stub_path, url):
+def _run(stub_path, url, *extra):
     result = subprocess.run(
         [
             BASH,
@@ -114,6 +114,7 @@ def _run(stub_path, url):
             CONFIG_ID,
             "--federation-url",
             url,
+            *extra,
         ],
         capture_output=True,
         text=True,
@@ -149,8 +150,7 @@ def test_the_secret_is_never_printed(federation, stub_path):
 
 
 def test_sign_in_is_left_off(federation, stub_path):
-    """Signing in with the client needs the address users reach the Endpoint
-    at (OIDC_REDIRECT_URI), which the installer does not know."""
+    """Unattended and without --ndp-sign-in, sign-in stays off (issue #219)."""
     url = federation(dict(BASE, client_id=f"ep-{CONFIG_ID}", client_secret=SECRET))
 
     env, _ = _run(stub_path, url)
@@ -179,3 +179,38 @@ def test_the_placeholder_client_of_a_failed_registration_is_not_kept(
 
     assert env.get("OIDC_SERVICE_CLIENT_ID", "") == ""
     assert "default-ep-client" in output
+
+
+# "Sign in through NDP" with the registration's own client (issue #219): the
+# installer turns it on when asked, so nobody has to edit .env by hand.
+
+
+def test_ndp_sign_in_turns_on_sign_in_with_the_endpoint_s_client(federation, stub_path):
+    url = federation(dict(BASE, client_id=f"ep-{CONFIG_ID}", client_secret=SECRET))
+
+    env, output = _run(stub_path, url, "--ndp-sign-in", "--ep-api-port", "8123")
+
+    assert env["OIDC_ENABLED"] == "True"
+    assert env["OIDC_REDIRECT_URI"].startswith("http://")
+    assert env["OIDC_REDIRECT_URI"].endswith(":8123/ui/auth/callback")
+    assert "Sign in through NDP is on" in output
+    assert SECRET not in output
+
+
+def test_the_redirect_uri_can_be_given(federation, stub_path):
+    url = federation(dict(BASE, client_id=f"ep-{CONFIG_ID}", client_secret=SECRET))
+    callback = "https://ep.example.org/ep-api/ui/auth/callback"
+
+    env, _ = _run(stub_path, url, "--ndp-sign-in-redirect-uri", callback)
+
+    assert env["OIDC_ENABLED"] == "True"
+    assert env["OIDC_REDIRECT_URI"] == callback
+
+
+def test_ndp_sign_in_without_the_endpoint_s_client_stays_off(federation, stub_path):
+    url = federation(dict(BASE, client_id="default-ep-client", client_secret=""))
+
+    env, output = _run(stub_path, url, "--ndp-sign-in")
+
+    assert env["OIDC_ENABLED"] == "False"
+    assert "left off" in output
