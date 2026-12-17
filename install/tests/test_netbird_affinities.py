@@ -90,7 +90,7 @@ def federation():
 
 
 @pytest.fixture
-def host(tmp_path):
+def host(tmp_path, monkeypatch):
     """A checkout plus stub netbird/sudo/docker that record what they are asked."""
     checkout = tmp_path / "ep-api"
     shutil.copytree(REPO / "install", checkout / "install")
@@ -125,6 +125,14 @@ def host(tmp_path):
         '#!/bin/sh\n[ "$1" = "-n" ] && shift\nexec "$@"\n', encoding="utf-8"
     )
     (stubs / "docker").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    # The NetBird update timer goes here, never into the real systemd.
+    (stubs / "systemctl").write_text(
+        f'#!/bin/sh\necho "systemctl $*" >> "{tmp_path / "systemctl.log"}"\n',
+        encoding="utf-8",
+    )
+    (tmp_path / "units").mkdir()
+    monkeypatch.setenv("EP_SYSTEMD_DIR", str(tmp_path / "units"))
+    monkeypatch.setenv("EP_NETBIRD_LIB_DIR", str(tmp_path / "lib"))
     for stub in stubs.iterdir():
         stub.chmod(0o755)
     key_file = tmp_path / "setup-key"
@@ -481,6 +489,30 @@ def test_an_unattended_run_on_a_connected_machine_records_netbird(host, federati
     assert _state(host)["NETBIRD"] == "yes"
 
 
+def test_a_connection_hidden_from_the_user_is_read_through_sudo(host, federation):
+    """NetBird 0.85 shows a non-root caller no management connection."""
+    federation["config"] = _configuration(netbird_management_url=MANAGEMENT_URL)
+    (host["tmp"] / "netbird.joined").touch()
+    stub = host["stubs"] / "netbird"
+    stub.write_text(
+        stub.read_text().replace(
+            "  status)\n",
+            "  status)\n"
+            '    [ -z "$AS_ROOT" ] && printf \'{"management":{"url":"","connected":false}}\' && exit 0\n',
+        ),
+        encoding="utf-8",
+    )
+    (host["stubs"] / "sudo").write_text(
+        '#!/bin/sh\n[ "$1" = "-n" ] && shift\nAS_ROOT=1 exec "$@"\n', encoding="utf-8"
+    )
+
+    result = _install(host, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "netbird up" not in _netbird_calls(host)
+    assert _env(host)["NETBIRD_IP"] == "100.64.0.7"
+
+
 # The NetBird client is installed from a pinned release whose checksum the
 # installer carries (install/netbird.sha256), not by piping NetBird's install
 # script into a root shell (issue #375). A local "release" stands in for
@@ -609,3 +641,245 @@ def test_the_pinned_checksums_are_well_formed():
             r"[0-9a-f]{64}  netbird_[0-9]+\.[0-9]+\.[0-9]+_linux_(amd64|arm64)\.tar\.gz",
             line,
         )
+
+
+# A connected client older than the pinned release is updated on a re-run, and
+# put back when the new one does not reconnect: a client far behind the NetBird
+# server lost its connection when the server was updated.
+
+
+def _client(path, version, log, joined, reconnects=True):
+    status = (
+        f'[ -f "{joined}" ] && printf \'{{"management":{{"url":"{MANAGEMENT_URL}",'
+        '"connected":true},"netbirdIp":"100.64.0.7/16"}\' && exit 0\n'
+        if reconnects
+        else ""
+    )
+    path.write_text(
+        "#!/bin/sh\n"
+        f'echo "netbird {version} $*" >> "{log}"\n'
+        'case "$1" in\n'
+        f"  version) echo {version} ;;\n"
+        f"  status) {status}"
+        '    printf \'{"management":{"url":"","connected":false},"netbirdIp":""}\' ;;\n'
+        "esac\n",
+        encoding="utf-8",
+    )
+    path.chmod(0o755)
+
+
+@pytest.fixture
+def old_client(no_client):
+    """A connected client older than the pin, and the pinned release of a new one."""
+    import hashlib
+    import tarfile
+
+    version = re.search(r"netbird_([0-9.]+)_linux_", no_client["pinned"]).group(1)
+    joined = no_client["tmp"] / "netbird.joined"
+    joined.touch()
+    _client(no_client["stubs"] / "netbird", "0.1.0", no_client["log"], joined)
+    return {
+        **no_client,
+        "version": version,
+        "joined": joined,
+        "hashlib": hashlib,
+        "tarfile": tarfile,
+    }
+
+
+def _release(old_client, reconnects=True):
+    new = old_client["tmp"] / "new" / "netbird"
+    new.parent.mkdir(exist_ok=True)
+    _client(
+        new, old_client["version"], old_client["log"], old_client["joined"], reconnects
+    )
+    with old_client["tarfile"].open(old_client["tarball"], "w:gz") as archive:
+        archive.add(new, arcname="netbird")
+    _pin(
+        old_client,
+        old_client["hashlib"].sha256(old_client["tarball"].read_bytes()).hexdigest(),
+    )
+
+
+def _rerun(old_client, federation):
+    federation["config"] = _configuration(netbird_management_url=MANAGEMENT_URL)
+    return subprocess.run(
+        [
+            BASH,
+            str(old_client["checkout"] / "install" / "install.sh"),
+            "--config-id",
+            CONFIG_ID,
+            "--federation-url",
+            federation["url"],
+            "--backend",
+            "none",
+            "--netbird",
+            "--yes",
+            "--no-start",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=180,
+        env={
+            **os.environ,
+            "PATH": f"{old_client['stubs']}{os.pathsep}{os.environ['PATH']}",
+            "EP_NETBIRD_RELEASES_URL": f"file://{old_client['releases']}",
+            "EP_NETBIRD_RECONNECT_SECONDS": "2",
+        },
+        stdin=subprocess.DEVNULL,
+    )
+
+
+@pytest.mark.skipif(_arch() is None, reason="NetBird ships linux amd64/arm64 only")
+def test_an_older_connected_client_is_updated_to_the_pinned_release(
+    old_client, federation
+):
+    _release(old_client)
+
+    result = _rerun(old_client, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        f"echo {old_client['version']}" in (old_client["stubs"] / "netbird").read_text()
+    )
+    assert "netbird 0.1.0 service stop" in _netbird_calls(old_client)
+    assert f"netbird {old_client['version']} service start" in _netbird_calls(
+        old_client
+    )
+    assert "connected" in result.stdout
+
+
+@pytest.mark.skipif(_arch() is None, reason="NetBird ships linux amd64/arm64 only")
+def test_a_client_on_the_pinned_release_is_left_alone(old_client, federation):
+    _client(
+        old_client["stubs"] / "netbird",
+        old_client["version"],
+        old_client["log"],
+        old_client["joined"],
+    )
+
+    result = _rerun(old_client, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "service" not in _netbird_calls(old_client)
+
+
+@pytest.mark.skipif(_arch() is None, reason="NetBird ships linux amd64/arm64 only")
+def test_a_new_client_that_does_not_reconnect_is_put_back(old_client, federation):
+    _release(old_client, reconnects=False)
+
+    result = _rerun(old_client, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "echo 0.1.0" in (old_client["stubs"] / "netbird").read_text()
+    assert "did not reconnect" in result.stderr + result.stdout
+
+
+@pytest.mark.skipif(_arch() is None, reason="NetBird ships linux amd64/arm64 only")
+def test_a_client_from_the_apt_repository_is_updated_with_apt(old_client, federation):
+    apt_log = old_client["tmp"] / "apt.log"
+    (old_client["stubs"] / "dpkg").write_text("#!/bin/sh\nexit 0\n")
+    (old_client["stubs"] / "apt-get").write_text(
+        f'#!/bin/sh\necho "$*" >> "{apt_log}"\n'
+    )
+    (old_client["stubs"] / "apt-cache").write_text(
+        f"#!/bin/sh\necho ' netbird | {old_client['version']} | https://pkgs.netbird.io/debian stable/main'\n"
+    )
+    for name in ("dpkg", "apt-get", "apt-cache"):
+        (old_client["stubs"] / name).chmod(0o755)
+
+    result = _rerun(old_client, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert f"install -y -qq netbird={old_client['version']}" in apt_log.read_text()
+
+
+# Between runs of the installer, a systemd timer keeps the client on the
+# release NDP supports: install/netbird.sha256 on main, read by
+# install/netbird-update.sh.
+
+
+def _updater_env(old_client):
+    return {
+        **os.environ,
+        "PATH": f"{old_client['stubs']}{os.pathsep}{os.environ['PATH']}",
+        "EP_NETBIRD_RELEASES_URL": f"file://{old_client['releases']}",
+        "EP_NETBIRD_PIN_URL": f"file://{old_client['checkout'] / 'install' / 'netbird.sha256'}",
+        "EP_NETBIRD_RECONNECT_SECONDS": "2",
+    }
+
+
+@pytest.mark.skipif(_arch() is None, reason="NetBird ships linux amd64/arm64 only")
+def test_the_update_timer_moves_the_client_to_the_published_release(old_client):
+    _release(old_client)
+
+    result = subprocess.run(
+        [BASH, str(old_client["checkout"] / "install" / "netbird-update.sh")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=_updater_env(old_client),
+        stdin=subprocess.DEVNULL,
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (
+        f"echo {old_client['version']}" in (old_client["stubs"] / "netbird").read_text()
+    )
+    assert "connected" in result.stdout
+
+
+def test_the_update_timer_fails_when_the_release_cannot_be_read(old_client):
+    env = {**_updater_env(old_client), "EP_NETBIRD_PIN_URL": "file:///nonexistent/pin"}
+
+    result = subprocess.run(
+        [BASH, str(old_client["checkout"] / "install" / "netbird-update.sh")],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env=env,
+        stdin=subprocess.DEVNULL,
+    )
+
+    assert result.returncode != 0
+    assert "service" not in _netbird_calls(old_client)
+
+
+@pytest.fixture
+def systemd(host):
+    return {
+        "units": host["tmp"] / "units",
+        "lib": host["tmp"] / "lib",
+        "log": host["tmp"] / "systemctl.log",
+    }
+
+
+def test_a_connected_endpoint_gets_the_update_timer(host, federation, systemd):
+    federation["config"] = _configuration(netbird_management_url=MANAGEMENT_URL)
+    (host["tmp"] / "netbird.joined").touch()
+
+    result = _install(host, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    service = (systemd["units"] / "ndp-netbird-update.service").read_text()
+    assert f"ExecStart=/bin/bash {systemd['lib']}/netbird-update.sh" in service
+    assert (systemd["lib"] / "netbird.sh").exists()
+    assert "OnCalendar=" in (systemd["units"] / "ndp-netbird-update.timer").read_text()
+    assert "enable --now ndp-netbird-update.timer" in systemd["log"].read_text()
+
+
+def test_no_netbird_updates_removes_the_timer_and_is_remembered(
+    host, federation, systemd
+):
+    federation["config"] = _configuration(netbird_management_url=MANAGEMENT_URL)
+    (host["tmp"] / "netbird.joined").touch()
+    _install(host, federation)
+
+    result = _install(host, federation, "--no-netbird-updates")
+    again = _install(host, federation)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert not (systemd["units"] / "ndp-netbird-update.timer").exists()
+    assert "disable --now ndp-netbird-update.timer" in systemd["log"].read_text()
+    assert _state(host)["NETBIRD_UPDATES"] == "no"

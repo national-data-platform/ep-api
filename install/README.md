@@ -245,11 +245,24 @@ off, and is remembered; without the id it stays off.
   `--netbird-management-url` overrides it). The NetBird client is the native
   one on the host, as on the machines already in the network: if `netbird` is
   missing, the installer downloads the NetBird release pinned in
-  `install/netbird.sha256` (0.81.3, linux amd64/arm64) from GitHub, installs it
+  `install/netbird.sha256` (0.85.1, linux amd64/arm64) from GitHub, installs it
   only if its SHA-256 matches the pinned one, and installs and starts its
   service (`sudo`); a mismatch is reported and nothing is installed. To move
   to a newer client, replace both lines of that file with the new release's
-  checksums. If the machine is
+  checksums. A re-run of the installer updates a connected client that is
+  older than the pinned release, with `apt-get install netbird=<version>` where
+  the NetBird apt repository offers it and from the verified release
+  otherwise, and waits up to 60 s (`EP_NETBIRD_RECONNECT_SECONDS`) for it to
+  reconnect; if it does not, the previous client is put back. A client that is
+  newer than the pin, or a run without passwordless `sudo` and nobody to type
+  the password, is left as it is. Between runs, a systemd timer
+  (`ndp-netbird-update.timer`, twice a month at a random time) does the same
+  with the pin on ep-api's main branch, so a pin raised there (the weekly
+  netbird-pin workflow proposes one when NetBird releases) reaches every
+  connected Endpoint without anyone re-running the installer. It runs
+  `/usr/local/lib/ndp-ep/netbird-update.sh`, a root-owned copy of
+  `install/netbird-update.sh`; `sudo systemctl start ndp-netbird-update.service`
+  runs it now, and `--no-netbird-updates` removes it. If the machine is
   not connected yet, it runs `netbird up --management-url <url>
   --setup-key-file <file>` (`sudo`; for an account that is not in
   `/etc/passwd`, such as an LDAP/SSSD directory account, without the sudo user
@@ -296,6 +309,7 @@ off, and is remembered; without the id it stays off.
 | `--dry-run` | render the configuration and run the checks, start nothing |
 | `--netbird` | join NDP's NetBird network, and stop if it cannot (see [NetBird and Affinities](#netbird-and-affinities)); a new installation joins without it |
 | `--no-netbird` | do not join NetBird; remembered |
+| `--no-netbird-updates` | do not set up the timer that keeps the NetBird client on the release NDP supports (`--netbird-updates` turns it back on); remembered |
 | `--netbird-setup-key-file <path>` | file with the NetBird setup key; implies `--netbird` |
 | `--netbird-management-url <url>` | override the management URL the Federation gives |
 | `--ndp-token-file <path>` | file with your NDP access token, for runs without prompts: used to read the configuration from a Federation that requires it, for the remembered settings, and so `--netbird` fetches the key from the Federation |

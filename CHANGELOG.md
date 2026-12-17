@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.7.0] - YYYY-MM-DD
+## [1.7.0] - 2026-12-17
 
 ### Removed
 - **Role decisions for Endpoint clients without gates** (#441). Releases 1.0.0 to 1.6.0 let a Keycloak client created by Federation 1.x, which has no `admin-area`/`editor-area`/`viewer-area` gates, decide from the user's realm roles and groups (`ndp_admin`, `group:<group>:<level>`, `GROUP_NAMES`, group membership), the compatibility shim of #433. That code is gone, for when every client has been adopted (the Federation's `batch_adopt_clients.py`): on a client without gates every request is refused with `403`, and the log says once that the client `has no permission gates` and has to be adopted (the AAI's `tools/adopt_client.py`). `api/services/auth_services/legacy_roles.py` and its tests are removed; `tests/test_client_without_gates.py` covers the new behavior. `docs/roles-and-permissions.md`, `docs/upgrading-to-1.0.md` and `docs/compatibility-shims.md` updated.
+
+### Changed
+- **A re-run of the installer updates an older NetBird client.** A connected client older than the release pinned in `install/netbird.sha256` is updated, through apt where the NetBird repository offers the pinned version and from the checksum-verified release otherwise. If it does not reconnect within 60 s (`EP_NETBIRD_RECONNECT_SECONDS`), the previous client is put back. It never stops the installation.
+- **Connected Endpoints follow the NetBird release NDP supports.** The installer sets up `ndp-netbird-update.timer` (twice a month, random time of day), which runs `install/netbird-update.sh` as root: it reads `install/netbird.sha256` from main and updates an older client the same way a re-run does. `--no-netbird-updates` removes it, and is remembered. The client functions moved to `install/netbird.sh`, shared by both.
+- **A weekly workflow proposes NetBird pin bumps** (`.github/workflows/netbird-pin.yml`, `scripts/bump_netbird_pin.py`). When NetBird has a newer release, it pushes a branch that raises the pin, with checksums checked against the downloaded files, and opens an issue with the link to open its pull request (the organization does not let workflows open pull requests). Merging it moves every Endpoint to that release, so test it on a dev host first.
+- **The pinned NetBird client is now 0.85.1** (was 0.81.3). It was tested against NDP's NetBird server (0.84.1) by updating a connected host from 0.81.3.
+
+### Fixed
+- **Seeing a NetBird 0.85 connection.** From 0.85 the client hides the management connection from callers that are not root ("the connection belongs to another user"), so the installer took a connected machine for one that is not. It now asks again through `sudo -n`, which never prompts, when the answer without sudo shows no connection.
 
 ## [1.6.0] - 2026-12-14
 
